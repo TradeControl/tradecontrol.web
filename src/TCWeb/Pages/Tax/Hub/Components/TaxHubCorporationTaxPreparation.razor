@@ -58,6 +58,11 @@
                 <dd class="col-sm-8">@view.Preparation.DeclarantName</dd>
                 <dt class="col-sm-4">Declaration date</dt>
                 <dd class="col-sm-8">@view.Preparation.DeclarationDate.ToString("d MMM yyyy")</dd>
+                <dt class="col-sm-4">Supported scope</dt>
+                <dd class="col-sm-8">
+                    @view.Preparation.ScopeDeclarationVersion
+                    <span class="font-monospace text-break d-block">@view.Preparation.ScopeDeclarationSha256</span>
+                </dd>
                 <dt class="col-sm-4">Source SHA-256</dt>
                 <dd class="col-sm-8 font-monospace text-break">@view.Preparation.SourceSha256</dd>
             </dl>
@@ -209,6 +214,23 @@
             }
         }
 
+        <section class="alert alert-light border mb-0" aria-labelledby="ct-scope-heading">
+            <h5 id="ct-scope-heading" class="h6 mb-2">Supported filing scope</h5>
+            <p class="small mb-2">
+                Trade Control supports a UK private company filing for itself with ordinary unaudited
+                FRS 105 micro-entity accounts, plus the supported CT600A participator-loan case. Do not
+                continue if the return requires charity, insurance, tonnage-tax, ring-fence, group-relief,
+                unsupported R&amp;D or another specialist supplementary page.
+            </p>
+            <div class="form-check">
+                <input id="ct-supported-scope-confirmation" class="form-check-input" type="checkbox"
+                       disabled="@ScopeDeclarationLocked" @bind="_scopeConfirmed" />
+                <label class="form-check-label" for="ct-supported-scope-confirmation">
+                    @CorporationTaxSupportedScopeDeclaration.Text
+                </label>
+            </div>
+        </section>
+
         <div class="row g-3">
             <div class="col-md-7">
                 <label class="form-label" for="ct-declarant-name">Declarant name for the CT600</label>
@@ -263,6 +285,7 @@
     private bool _preparing;
     private bool _approving;
     private bool _declarationConfirmed;
+    private bool _scopeConfirmed;
     private string? _approvalError;
     private string _declarantName = string.Empty;
     private DateOnly _declarationDate = DateOnly.FromDateTime(DateTime.Today);
@@ -279,6 +302,7 @@
         _submissionSummary = null;
         _approvalError = null;
         _declarationConfirmed = false;
+        _scopeConfirmed = false;
         try
         {
             await using var scope = ServiceScopeFactory.CreateAsyncScope();
@@ -293,6 +317,9 @@
                     .GetRequiredService<ICorporationTaxApprovalService>();
                 _approval = await approvals.GetAsync(principal,
                     _preparation.Preparation.Reference);
+                _scopeConfirmed = _preparation.IsCurrent
+                    && CorporationTaxSupportedScopeDeclaration.Matches(
+                        _preparation.Preparation);
             }
             await NotifyApprovalStateChangedAsync();
         }
@@ -322,7 +349,7 @@
             var service = scope.ServiceProvider.GetRequiredService<ICorporationTaxPreparationService>();
             var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
             _preparation = await service.PrepareAsync(principal, Continuation,
-                new(_declarantName, _declarationDate));
+                new(_declarantName, _declarationDate, _scopeConfirmed));
             var approvals = scope.ServiceProvider
                 .GetRequiredService<ICorporationTaxApprovalService>();
             _approval = await approvals.GetAsync(principal,
@@ -381,7 +408,10 @@
 
     private bool PreparationLocked => _approval is not null && _preparation?.IsCurrent == true;
 
+    private bool ScopeDeclarationLocked => _preparation?.IsCurrent == true;
+
     private bool CanPrepareDocuments => CanPrepare && !_preparing
+        && _scopeConfirmed
         && (_approval is null || _preparation?.IsCurrent == false);
 
     private Task NotifyApprovalStateChangedAsync() =>

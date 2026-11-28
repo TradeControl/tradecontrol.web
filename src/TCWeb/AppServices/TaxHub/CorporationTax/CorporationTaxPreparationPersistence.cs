@@ -42,7 +42,12 @@ internal sealed record CorporationTaxPreparationRecord(
     string PreparedBy,
     DateTimeOffset PreparedAtUtc,
     CorporationTaxPreparedArtifactRecord Accounts,
-    IReadOnlyList<CorporationTaxPreparedPeriodRecord> Periods);
+    IReadOnlyList<CorporationTaxPreparedPeriodRecord> Periods)
+{
+    public string? ScopeDeclarationVersion { get; init; }
+    public string? ScopeDeclarationText { get; init; }
+    public string? ScopeDeclarationSha256 { get; init; }
+}
 
 internal interface ICorporationTaxPreparationStore
 {

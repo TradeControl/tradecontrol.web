@@ -45,7 +45,7 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
             .AsNoTracking()
             .Where(period => period.YearNumber == yearNumber)
             .OrderBy(period => period.StartOn)
-            .Select(period => new { period.MonthNumber, period.StartOn })
+            .Select(period => new { period.MonthNumber, period.StartOn, period.CashStatusCode })
             .ToListAsync(cancellationToken);
         var year = await nodeContext.App_tbYears.AsNoTracking()
             .Where(item => item.YearNumber == yearNumber)
@@ -60,6 +60,8 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
         var periodEnd = DateOnly.FromDateTime(periodEndDateTime);
         var isSelectedYearEnd = selectedPeriodStart.Date == lastPeriod;
         var isClosed = year.CashStatusCode == 2;
+        var areAllPeriodsClosed = AreAllPeriodsClosed(
+            periods.Select(period => period.CashStatusCode));
         var priorClosedYearExists = await nodeContext.App_tbYears.AsNoTracking()
             .AnyAsync(item => item.YearNumber < yearNumber && item.CashStatusCode == 2, cancellationToken);
         StatutoryContextSnapshot context;
@@ -86,6 +88,9 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
             Block("CH-YEAR-END-REQUIRED", "Select the final period of the accounting year for a Companies House filing review.");
         if (!isClosed)
             Block("CH-YEAR-NOT-CLOSED", "The selected accounting year is not closed.");
+        if (!areAllPeriodsClosed)
+            Block("CH-PERIODS-NOT-CLOSED",
+                "Close every period in the selected accounting year using Period End before preparing the accounts.");
         if (context.Identity.BusinessTaxTypeCode != 0)
             Block("CH-COMPANY-REQUIRED", "Companies House accounts are available only for a company node.");
         if (string.IsNullOrWhiteSpace(context.Identity.CompanyNumber))
@@ -121,7 +126,7 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
             EquityBridgeStatus = equityVariance.HasValue
                 ? $"{(Math.Abs(equityVariance.Value) <= EquityBridgeTolerance ? "Pass" : "Fail")} · variance {equityVariance.Value:0.00}"
                 : "Missing",
-            IsYearClosed = isClosed,
+            IsYearClosed = isClosed && areAllPeriodsClosed,
             IsExactDocumentPrepared = false,
             ExternalRequestMade = false,
             FilingInputs = new()
@@ -151,6 +156,13 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
         if (normalized.Length <= 4)
             return normalized;
         return $"{new string('•', normalized.Length - 4)}{normalized[^4..]}";
+    }
+
+    internal static bool AreAllPeriodsClosed(IEnumerable<short> statuses)
+    {
+        var values = statuses.ToArray();
+        return values.Length > 0
+            && values.All(value => value >= (short)NodeEnum.CashStatus.Closed);
     }
 
     internal static string NormalizeCompanyNumber(string? value)

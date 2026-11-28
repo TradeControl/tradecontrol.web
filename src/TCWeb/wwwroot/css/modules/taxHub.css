@@ -483,6 +483,18 @@
 }
 
 @media (max-width: 991.98px) {
+    /* Browser zoom can cross MudDataGrid's responsive breakpoint without
+       changing the shell's JS-derived mobile class. Release the desktop
+       calculation width so each labelled value remains in the viewport. */
+    .tc-tax-hub:not(.tc-tax-hub-mobile) .tc-tax-hub-corporation-tax-annual-grid .mud-table-root,
+    .tc-tax-hub:not(.tc-tax-hub-mobile) .tc-tax-hub-sole-trader-tax-annual-grid .mud-table-root,
+    .tc-tax-hub-mobile .tc-tax-hub-corporation-tax-annual-grid .mud-table-root,
+    .tc-tax-hub-mobile .tc-tax-hub-sole-trader-tax-annual-grid .mud-table-root {
+        width: 100%;
+        min-width: 0;
+        table-layout: auto;
+    }
+
     .tc-tax-hub-page {
         height: auto;
         min-height: 100dvh;

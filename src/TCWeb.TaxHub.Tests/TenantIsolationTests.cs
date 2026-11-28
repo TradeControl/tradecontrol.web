@@ -194,6 +194,52 @@ internal static class TenantIsolationTests
         Assert(unsupportedSchemaRejected,
             "An active catalogue tenant with an unsupported database schema was accepted.");
 
+        var attempts = 0;
+        var delays = new List<TimeSpan>();
+        var retriedResult = CatalogueRetryPolicy.Execute(() =>
+            {
+                attempts++;
+                if (attempts < 3) throw new IOException("Synthetic connection reset.");
+                return "loaded";
+            }, exception => exception is IOException, delays.Add);
+        Assert(retriedResult == "loaded" && attempts == 3
+            && delays.SequenceEqual([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)]),
+            "The catalogue retry boundary did not recover from a bounded transient failure.");
+
+        attempts = 0;
+        var nonTransientRejected = false;
+        try
+        {
+            CatalogueRetryPolicy.Execute<int>(() =>
+                {
+                    attempts++;
+                    throw new InvalidOperationException("Catalogue identity mismatch.");
+                }, exception => exception is IOException, _ => { });
+        }
+        catch (InvalidOperationException)
+        {
+            nonTransientRejected = true;
+        }
+        Assert(nonTransientRejected && attempts == 1,
+            "The catalogue retry boundary retried a non-transient integrity failure.");
+
+        attempts = 0;
+        var boundedFailureRejected = false;
+        try
+        {
+            CatalogueRetryPolicy.Execute<int>(() =>
+                {
+                    attempts++;
+                    throw new IOException("Persistent connection reset.");
+                }, exception => exception is IOException, _ => { });
+        }
+        catch (IOException)
+        {
+            boundedFailureRejected = true;
+        }
+        Assert(boundedFailureRejected && attempts == 5,
+            "The catalogue retry boundary did not fail closed after five attempts.");
+
         return assertions;
     }
 

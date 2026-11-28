@@ -2,9 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net.Sockets;
+using System.Threading;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace TradeControl.Web.Tenancy;
@@ -28,16 +32,29 @@ public sealed class SqlCatalogueTenantSource : ICatalogueTenantSource
 {
     private readonly TenantHostingOptions _options;
     private readonly string _connectionString;
+    private readonly ILogger<SqlCatalogueTenantSource> _logger;
 
-    public SqlCatalogueTenantSource(IOptions<TenantHostingOptions> options, IConfiguration configuration)
+    public SqlCatalogueTenantSource(IOptions<TenantHostingOptions> options, IConfiguration configuration,
+        ILogger<SqlCatalogueTenantSource> logger)
     {
         _options = options.Value;
+        _logger = logger;
         _connectionString = configuration.GetConnectionString(_options.CatalogueConnectionStringName)
             ?? throw new InvalidOperationException(
                 $"Catalogue connection '{_options.CatalogueConnectionStringName}' is not configured.");
     }
 
     public IReadOnlyList<CatalogueTenantRecord> LoadActive()
+        => CatalogueRetryPolicy.Execute(LoadActiveOnce, IsTransientCatalogueFailure,
+            delay => Thread.Sleep(delay), (exception, attempt, delay) =>
+            {
+                SqlConnection.ClearAllPools();
+                _logger.LogWarning(exception,
+                    "Transient tenant-catalogue connection failure on attempt {Attempt}; retrying in {DelaySeconds} seconds.",
+                    attempt, delay.TotalSeconds);
+            });
+
+    private IReadOnlyList<CatalogueTenantRecord> LoadActiveOnce()
     {
         using var connection = new SqlConnection(_connectionString);
         connection.Open();
@@ -64,6 +81,28 @@ public sealed class SqlCatalogueTenantSource : ICatalogueTenantSource
 
         return records;
     }
+
+    private static bool IsTransientCatalogueFailure(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is IOException or SocketException or TimeoutException)
+                return true;
+
+            if (current is SqlException sqlException && sqlException.Errors
+                    .Cast<SqlError>()
+                    .Any(error => TransientSqlErrorNumbers.Contains(error.Number)))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly HashSet<int> TransientSqlErrorNumbers =
+    [
+        -2, 20, 53, 64, 233, 1205, 4060, 40143, 40197, 40501, 40613,
+        40918, 49918, 49919, 49920, 10053, 10054, 10060, 11001
+    ];
 
     private void ValidateCatalogueIdentity(SqlConnection connection)
     {
@@ -92,6 +131,37 @@ public sealed class SqlCatalogueTenantSource : ICatalogueTenantSource
     private static string Required(string? value) => string.IsNullOrWhiteSpace(value)
         ? throw new InvalidOperationException("A catalogue environment name is required.")
         : value.Trim();
+}
+
+internal static class CatalogueRetryPolicy
+{
+    private static readonly TimeSpan[] Delays =
+    [
+        TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8)
+    ];
+
+    internal static T Execute<T>(Func<T> action, Func<Exception, bool> isTransient,
+        Action<TimeSpan> delay, Action<Exception, int, TimeSpan>? onRetry = null)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(isTransient);
+        ArgumentNullException.ThrowIfNull(delay);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception exception) when (attempt <= Delays.Length && isTransient(exception))
+            {
+                var retryDelay = Delays[attempt - 1];
+                onRetry?.Invoke(exception, attempt, retryDelay);
+                delay(retryDelay);
+            }
+        }
+    }
 }
 
 public sealed class CatalogueTenantDirectory : ITenantDirectory

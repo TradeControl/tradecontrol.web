@@ -222,6 +222,13 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "legal", "legal", "{A380BC1C
 		..\docs\projects\tax\vat\approval\legal\trade-control-terms-and-conditions-submission-draft.md = ..\docs\projects\tax\vat\approval\legal\trade-control-terms-and-conditions-submission-draft.md
 	EndProjectSection
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "approval", "approval", "{322B75CE-EA7C-4600-A422-1AA9624A1375}"
+	ProjectSection(SolutionItems) = preProject
+		..\docs\projects\tax\company\corporation-tax\approval\corporation-tax-recognition-evidence.md = ..\docs\projects\tax\company\corporation-tax\approval\corporation-tax-recognition-evidence.md
+		..\docs\projects\tax\company\corporation-tax\approval\ct-e-product-test-matrix.md = ..\docs\projects\tax\company\corporation-tax\approval\ct-e-product-test-matrix.md
+		..\docs\projects\tax\company\corporation-tax\approval\README.md = ..\docs\projects\tax\company\corporation-tax\approval\README.md
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -432,6 +439,7 @@ Global
 		{BCDB268F-D62F-4968-9DCE-2EA46805153C} = {BBA9A645-E4FD-4781-A324-76DE3A7E71BA}
 		{C3664377-BF68-4EA1-8766-C31CA93E03AD} = {E001F5DB-9EB5-4F34-B1CB-3F66EFC57005}
 		{A380BC1C-E1D2-4353-95C4-E2FB2CCB0CA2} = {C3664377-BF68-4EA1-8766-C31CA93E03AD}
+		{322B75CE-EA7C-4600-A422-1AA9624A1375} = {7892DFA3-7F51-488E-A17D-A6486D34697F}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {4A1C9EE1-3AEE-45A5-A647-FEFAE41BBA54}

@@ -562,6 +562,20 @@
                     return;
                 }
 
+                if (_yearEditor.CashStatusCode >= (short)NodeEnum.CashStatus.Closed)
+                {
+                    var hasOpenPeriods = await NodeContext.App_tbYearPeriods
+                        .AsNoTracking()
+                        .AnyAsync(item => item.YearNumber == _yearEditor.YearNumber
+                            && item.CashStatusCode < (short)NodeEnum.CashStatus.Closed);
+
+                    if (hasOpenPeriods)
+                    {
+                        _errorMessage = "Close each period in sequence using Period End before closing the financial year.";
+                        return;
+                    }
+                }
+
                 entity.Description = _yearEditor.Description.Trim();
                 entity.StartMonth = _yearEditor.StartMonth;
                 entity.CashStatusCode = _yearEditor.CashStatusCode;

@@ -109,6 +109,23 @@
 
         @if (IsEnabled && HasActionablePeriod)
         {
+            @if (IsFake)
+            {
+                <div>
+                    <label class="form-label" for="ct-fake-scenario">Simulation outcome</label>
+                    <select id="ct-fake-scenario" class="form-select" @bind="_fakeScenario">
+                        <option value="@CorporationTaxFakeAuthorityScenarios.Accept">Accepted</option>
+                        <option value="@CorporationTaxFakeAuthorityScenarios.CredentialReject">Credential rejected</option>
+                        <option value="@CorporationTaxFakeAuthorityScenarios.BusinessReject">Business rejection</option>
+                        <option value="@CorporationTaxFakeAuthorityScenarios.PendingThenAccept">Pending, then accepted</option>
+                        <option value="@CorporationTaxFakeAuthorityScenarios.LostAcknowledgement">Lost acknowledgement and recovery</option>
+                        <option value="@CorporationTaxFakeAuthorityScenarios.DeleteFailsOnce">Delete fails once, then recovers</option>
+                    </select>
+                    <div class="form-text">
+                        Development only. This selects the response from the in-process authority; it cannot reach HMRC.
+                    </div>
+                </div>
+            }
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label" for="ct-gateway-user">@(IsFake ? "Test user ID" : "Government Gateway user ID")</label>
@@ -163,6 +180,7 @@
     private string? _error;
     private string _senderId = string.Empty;
     private string _password = string.Empty;
+    private string _fakeScenario = CorporationTaxFakeAuthorityScenarios.Accept;
     private bool _loading;
     private bool _submitting;
     private bool _submissionConfirmed;
@@ -239,7 +257,10 @@
         if (_preparation is null) return;
         _submitting = true;
         _error = null;
-        var credentials = new CorporationTaxGatewayCredentials(_senderId, _password);
+        var senderId = IsFake
+            ? CorporationTaxFakeAuthorityScenarios.SenderId(_fakeScenario, _senderId)
+            : _senderId;
+        var credentials = new CorporationTaxGatewayCredentials(senderId, _password);
         try
         {
             await using var scope = ServiceScopeFactory.CreateAsyncScope();

@@ -66,6 +66,13 @@ void AssertThrows<TException>(Action action, string message)
 }
 
 var root = FindRoot(AppContext.BaseDirectory);
+Assert(CorporationTaxSupportedScopeDeclaration.Version == "TC-CT-SCOPE-1"
+    && CorporationTaxSupportedScopeDeclaration.Sha256.Length == 64,
+    "The Corporation Tax supported-scope declaration is not versioned and fingerprinted.");
+AssertThrows<InvalidOperationException>(() =>
+        CorporationTaxSupportedScopeDeclaration.RequireConfirmed(false),
+    "Corporation Tax document preparation accepted an unconfirmed supported filing scope.");
+CorporationTaxSupportedScopeDeclaration.RequireConfirmed(true);
 var ctPlan = new CorporationTaxFilingPlanIdentity("tenant-a", new string('A', 64),
     new string('B', 64), new DateOnly(2025, 7, 1), new DateOnly(2026, 6, 30));
 var sameCtPlan = new CorporationTaxFilingPlanIdentity("tenant-a", new string('A', 64),
@@ -644,6 +651,19 @@ Assert(CompaniesHouseReadinessService.MaskCompanyNumber("  SC123456  ") == "â€¢â
 Assert(CompaniesHouseReadinessService.NormalizeCompanyNumber("123456") == "00123456"
        && CompaniesHouseReadinessService.NormalizeCompanyNumber(" sc123456 ") == "SC123456",
     "Companies House readiness did not canonicalise numeric registrations or preserve prefixed registrations.");
+Assert(CompaniesHouseReadinessService.AreAllPeriodsClosed(
+        Enumerable.Repeat((short)NodeEnum.CashStatus.Closed, 12)),
+    "Companies House readiness rejected a year whose periods are all closed.");
+Assert(CompaniesHouseReadinessService.AreAllPeriodsClosed(
+        [(short)NodeEnum.CashStatus.Closed, (short)NodeEnum.CashStatus.Archived]),
+    "Companies House readiness rejected archived periods as closed history.");
+Assert(!CompaniesHouseReadinessService.AreAllPeriodsClosed(
+        [
+            (short)NodeEnum.CashStatus.Closed,
+            (short)NodeEnum.CashStatus.Current,
+            (short)NodeEnum.CashStatus.Forecast
+        ]),
+    "Companies House readiness accepted a year containing current or forecast periods.");
 var octoberYearBounds = CompaniesHouseReadinessService.ResolvePeriodBounds([
     new DateTime(2027, 1, 1), new DateTime(2026, 10, 1), new DateTime(2027, 9, 1)]);
 Assert(octoberYearBounds.PeriodStart == new DateTime(2026, 10, 1)
@@ -1391,6 +1411,9 @@ Assert(corporationTaxPreparationService.Contains("CorporationTaxPreparer", Strin
     && corporationTaxPreparationService.Contains("ReadReviewedUtrAsync", StringComparison.Ordinal)
     && corporationTaxPreparationService.Contains("registration.IsReviewed", StringComparison.Ordinal)
     && corporationTaxPreparationService.Contains("ReturnDetailsSha256", StringComparison.Ordinal)
+    && corporationTaxPreparationService.Contains(
+        "CorporationTaxSupportedScopeDeclaration.RequireConfirmed", StringComparison.Ordinal)
+    && corporationTaxPreparationService.Contains("ScopeDeclarationText", StringComparison.Ordinal)
     && !corporationTaxPreparationPersistence.Contains("UPDATE Tax.CorporationTaxPreparation",
         StringComparison.OrdinalIgnoreCase)
     && corporationTaxPreparationController.Contains("no-store, max-age=0", StringComparison.Ordinal)
@@ -1404,6 +1427,12 @@ Assert(corporationTaxPreparationService.Contains("CorporationTaxPreparer", Strin
 Assert(corporationTaxApprovalService.Contains("CT600-RETURN-APPROVAL-1", StringComparison.Ordinal)
     && corporationTaxApprovalService.Contains("DocumentManifestSha256", StringComparison.Ordinal)
     && corporationTaxApprovalService.Contains("ApprovalSha256", StringComparison.Ordinal)
+    && corporationTaxApprovalService.Contains("preparation.ScopeDeclarationVersion",
+        StringComparison.Ordinal)
+    && corporationTaxApprovalService.Contains("preparation.ScopeDeclarationText",
+        StringComparison.Ordinal)
+    && corporationTaxApprovalService.Contains("preparation.ScopeDeclarationSha256",
+        StringComparison.Ordinal)
     && corporationTaxApprovalService.Contains("VerifyRetainedContentAsync", StringComparison.Ordinal)
     && corporationTaxApprovalService.Contains("await RequireCurrentAsync", StringComparison.Ordinal)
     && corporationTaxApprovalService.Contains("PreparedArtifactStatus.Preview", StringComparison.Ordinal)
@@ -1503,8 +1532,17 @@ Assert(periodsPanelComponent.Contains("CanCloseActivePeriodAsync", StringCompari
     && periodsPanelComponent.Contains("PaymentStatusCode == (short)NodeEnum.PaymentStatus.Unposted",
         StringComparison.Ordinal)
     && periodsPanelComponent.Contains("Post or delete them before Period End.", StringComparison.Ordinal)
-    && periodCloseProcedure.Contains("payment.PaymentStatusCode = 1", StringComparison.Ordinal),
-    "Period End no longer blocks current-period unposted payments or excludes them from asset summaries.");
+    && periodCloseProcedure.Contains("payment.PaymentStatusCode = 1", StringComparison.Ordinal)
+    && periodCloseProcedure.Contains("CASE cash_category.CashPolarityCode", StringComparison.Ordinal)
+    && periodCloseProcedure.Contains("JOIN Cash.vwCodeActive AS cash_code", StringComparison.Ordinal)
+    && periodCloseProcedure.Contains("ON payment.CashCode = cash_code.CashCode",
+        StringComparison.Ordinal)
+    && periodCloseProcedure.Contains("JOIN Cash.vwCategoryActive AS cash_category", StringComparison.Ordinal)
+    && periodCloseProcedure.Contains("@ClosedStatusCode", StringComparison.Ordinal)
+    && periodCloseProcedure.Contains(
+        "THROW 51001, 'Period End cannot run because no active accounting period exists.', 1;",
+        StringComparison.Ordinal),
+    "Period End no longer blocks unposted payments, excludes them from asset summaries or normalizes posted asset polarity.");
 Assert(profitAndLossGridComponent.Contains("<HierarchyColumn", StringComparison.Ordinal)
        && profitAndLossGridComponent.Contains("<ChildRowContent>", StringComparison.Ordinal)
        && profitAndLossGridComponent.Contains("Collapse cash-code detail", StringComparison.Ordinal)
@@ -1556,6 +1594,21 @@ Assert(taxHubGridComponent.Contains("tc-tax-hub-grid-dashboard", StringCompariso
     && taxHubCss.Contains(".tc-tax-hub-grid-dashboard", StringComparison.Ordinal)
     && taxHubCss.Contains("overflow-x: hidden", StringComparison.Ordinal),
     "The Dashboard can inherit the register workspace's horizontal scroller.");
+Assert(taxHubCss.Contains(
+        ".tc-tax-hub:not(.tc-tax-hub-mobile) .tc-tax-hub-corporation-tax-annual-grid .mud-table-root",
+        StringComparison.Ordinal)
+    && taxHubCss.Contains(
+        ".tc-tax-hub:not(.tc-tax-hub-mobile) .tc-tax-hub-sole-trader-tax-annual-grid .mud-table-root",
+        StringComparison.Ordinal)
+    && taxHubCss.Contains("table-layout: auto", StringComparison.Ordinal),
+    "Annual tax calculations retain their fixed desktop width after crossing the responsive breakpoint.");
+Assert(corporationTaxPreparationComponent.Contains("ct-supported-scope-confirmation",
+        StringComparison.Ordinal)
+    && corporationTaxPreparationComponent.Contains("CorporationTaxSupportedScopeDeclaration.Text",
+        StringComparison.Ordinal)
+    && corporationTaxPreparationComponent.Contains("_scopeConfirmed",
+        StringComparison.Ordinal),
+    "The Corporation Tax preparation journey no longer requires the supported-scope declaration.");
 Assert(obligationComponent.Contains("tc-vat-obligations-list", StringComparison.Ordinal)
     && obligationComponent.Contains("data-label=\"Status\"", StringComparison.Ordinal),
     "The HMRC obligation rows no longer provide their mobile card labels.");
@@ -2740,7 +2793,7 @@ var fakeAuthorityState = new CorporationTaxFakeAuthorityState();
 using var fakeAuthorityClient = new HttpClient(new CorporationTaxFakeAuthorityHandler(fakeAuthorityState));
 const string fakeEndpoint = "https://transaction-engine.tax.service.gov.uk/submission";
 var fakeSubmit = """
-    <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>request</Qualifier><Function>submit</Function><TransactionID>FAKE0000000000000000000000000001</TransactionID></MessageDetails></Header><GovTalkDetails/><Body/></GovTalkMessage>
+    <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>request</Qualifier><Function>submit</Function><TransactionID>FAKE0000000000000000000000000001</TransactionID></MessageDetails><SenderDetails><IDAuthentication><SenderID>accept:development-user</SenderID></IDAuthentication></SenderDetails></Header><GovTalkDetails/><Body/></GovTalkMessage>
     """;
 using var fakeSubmitResponse = await fakeAuthorityClient.PostAsync(fakeEndpoint,
     new StringContent(fakeSubmit, Encoding.UTF8, "application/xml"));
@@ -2769,6 +2822,90 @@ Assert(fakeDeleteResponse.IsSuccessStatusCode
     && (await fakeDeleteResponse.Content.ReadAsStringAsync()).Contains(
         "FakeAuthorityResponse", StringComparison.Ordinal),
     "The development authority did not complete the simulated delete conversation.");
+
+static string FakeSubmit(string transactionId, string scenario) => $"""
+    <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>request</Qualifier><Function>submit</Function><TransactionID>{transactionId}</TransactionID></MessageDetails><SenderDetails><IDAuthentication><SenderID>{scenario}:development-user</SenderID></IDAuthentication></SenderDetails></Header><GovTalkDetails/><Body/></GovTalkMessage>
+    """;
+static string FakeControl(string qualifier, string function, string correlation) => $"""
+    <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>{qualifier}</Qualifier><Function>{function}</Function><CorrelationID>{correlation}</CorrelationID></MessageDetails></Header><GovTalkDetails/><Body/></GovTalkMessage>
+    """;
+static string FakeCorrelation(string response)
+{
+    XNamespace gov = "http://www.govtalk.gov.uk/CM/envelope";
+    return XDocument.Parse(response).Descendants(gov + "CorrelationID").Single().Value;
+}
+
+var credentialReject = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeSubmit("FAKE0000000000000000000000000002",
+        CorporationTaxFakeAuthorityScenarios.CredentialReject), Encoding.UTF8, "application/xml"));
+Assert((await credentialReject.Content.ReadAsStringAsync()).Contains("1046", StringComparison.Ordinal),
+    "The development authority did not expose a production-shaped credential rejection.");
+
+var businessAck = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeSubmit("FAKE0000000000000000000000000003",
+        CorporationTaxFakeAuthorityScenarios.BusinessReject), Encoding.UTF8, "application/xml"));
+var businessCorrelation = FakeCorrelation(await businessAck.Content.ReadAsStringAsync());
+var businessReject = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeControl("poll", "submit", businessCorrelation), Encoding.UTF8,
+        "application/xml"));
+Assert((await businessReject.Content.ReadAsStringAsync()).Contains(
+        "Development business rejection", StringComparison.Ordinal),
+    "The development authority did not expose a bounded business rejection.");
+
+var pendingAck = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeSubmit("FAKE0000000000000000000000000004",
+        CorporationTaxFakeAuthorityScenarios.PendingThenAccept), Encoding.UTF8, "application/xml"));
+var pendingCorrelation = FakeCorrelation(await pendingAck.Content.ReadAsStringAsync());
+var pendingPoll = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeControl("poll", "submit", pendingCorrelation), Encoding.UTF8,
+        "application/xml"));
+var acceptedPoll = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeControl("poll", "submit", pendingCorrelation), Encoding.UTF8,
+        "application/xml"));
+Assert((await pendingPoll.Content.ReadAsStringAsync()).Contains("acknowledgement", StringComparison.Ordinal)
+       && (await acceptedPoll.Content.ReadAsStringAsync()).Contains("IRmarkReceipt", StringComparison.Ordinal),
+    "The development authority did not retain an explicit pending-to-terminal progression.");
+
+var lostAcknowledgement = false;
+try
+{
+    _ = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+        new StringContent(FakeSubmit("FAKE0000000000000000000000000005",
+            CorporationTaxFakeAuthorityScenarios.LostAcknowledgement), Encoding.UTF8,
+            "application/xml"));
+}
+catch (HttpRequestException)
+{
+    lostAcknowledgement = true;
+}
+var recovery = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent("""
+        <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>request</Qualifier><Function>list</Function></MessageDetails><SenderDetails /></Header><GovTalkDetails/><Body/></GovTalkMessage>
+        """, Encoding.UTF8, "application/xml"));
+Assert(lostAcknowledgement && (await recovery.Content.ReadAsStringAsync()).Contains(
+        "FAKE0000000000000000000000000005", StringComparison.Ordinal),
+    "The development authority did not retain a lost acknowledgement for DATA_REQUEST recovery.");
+
+var deleteAck = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeSubmit("FAKE0000000000000000000000000006",
+        CorporationTaxFakeAuthorityScenarios.DeleteFailsOnce), Encoding.UTF8, "application/xml"));
+var deleteCorrelation = FakeCorrelation(await deleteAck.Content.ReadAsStringAsync());
+var deleteFailed = false;
+try
+{
+    _ = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+        new StringContent(FakeControl("request", "delete", deleteCorrelation), Encoding.UTF8,
+            "application/xml"));
+}
+catch (HttpRequestException)
+{
+    deleteFailed = true;
+}
+var deleteRecovered = await fakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent(FakeControl("request", "delete", deleteCorrelation), Encoding.UTF8,
+        "application/xml"));
+Assert(deleteFailed && deleteRecovered.IsSuccessStatusCode,
+    "The development authority did not recover after an interrupted delete request.");
 var transactionBackingStore = new StubCompaniesHouseProtectedContentStore(
     new Dictionary<string, byte[]>());
 var transactionContentStore = new CorporationTaxTransactionEngineContentStore(
@@ -2787,6 +2924,12 @@ Assert(transactionBackingStore.LastWrittenBytes is not null
 await AssertThrowsAsync<InvalidDataException>(() => transactionContentStore.ReadAsync(
         "tenant-a", "principal-b", sensitiveReference),
     "A different filing owner could decrypt Corporation Tax exact wire evidence.");
+await AssertThrowsAsync<InvalidDataException>(() => transactionContentStore.ReadAsync(
+        "tenant-b", "principal-a", sensitiveReference),
+    "A different tenant could decrypt Corporation Tax exact wire evidence.");
+Assert(await transactionContentStore.ReadAsync("tenant-a", "principal-a",
+        "foreign-reference-without-digest") is null,
+    "An unbound foreign Corporation Tax content reference was accepted.");
 
 Console.WriteLine($"TCWeb Tax Hub boundary tests passed ({assertions} assertions).");
 

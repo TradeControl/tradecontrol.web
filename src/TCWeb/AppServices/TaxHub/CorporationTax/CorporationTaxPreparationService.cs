@@ -20,7 +20,8 @@ namespace TradeControl.Web.AppServices.TaxHub.CorporationTax;
 
 internal sealed record CorporationTaxPreparationInput(
     string DeclarantName,
-    DateOnly DeclarationDate);
+    DateOnly DeclarationDate,
+    bool SupportedScopeConfirmed);
 
 internal sealed record CorporationTaxPreparationView(
     CorporationTaxPreparationRecord Preparation,
@@ -70,6 +71,9 @@ internal sealed class CorporationTaxPreparationService(
 
         try
         {
+            if (!CorporationTaxSupportedScopeDeclaration.Matches(preparation))
+                return new(preparation, false,
+                    "The supported filing-scope declaration is missing or has changed.");
             var calculation = await calculationReviews.BuildAsync(continuation, cancellationToken);
             if (!calculation.IsReady)
                 return new(preparation, false,
@@ -87,7 +91,9 @@ internal sealed class CorporationTaxPreparationService(
             var companyNumber = await ReadCompanyNumberAsync(continuation, calculation, utr,
                 preparation.DeclarantName, preparation.DeclarationDate, cancellationToken);
             var returnDetailsSha256 = ReturnDetailsSha256(utr, companyNumber,
-                preparation.DeclarantName, preparation.DeclarationDate);
+                preparation.DeclarantName, preparation.DeclarationDate,
+                CorporationTaxSupportedScopeDeclaration.Version,
+                CorporationTaxSupportedScopeDeclaration.Sha256);
             return string.Equals(preparation.ReturnDetailsSha256, returnDetailsSha256,
                     StringComparison.Ordinal)
                 ? new(preparation, true, null)
@@ -109,6 +115,7 @@ internal sealed class CorporationTaxPreparationService(
         Authorize(principal);
         ArgumentNullException.ThrowIfNull(continuation);
         ArgumentNullException.ThrowIfNull(input);
+        CorporationTaxSupportedScopeDeclaration.RequireConfirmed(input.SupportedScopeConfirmed);
         var declarantName = input.DeclarantName.Trim();
         if (declarantName.Length is < 2 or > 160 || declarantName.Any(char.IsControl))
             throw new InvalidOperationException("Enter the full name of the person preparing the CT600.");
@@ -210,13 +217,20 @@ internal sealed class CorporationTaxPreparationService(
             continuation.AccountsSnapshotSha256,
             sourceSha256,
             ReviewedInputSha256(continuation, calculation),
-            ReturnDetailsSha256(utr, source.CompanyNumber, declarantName, input.DeclarationDate),
+            ReturnDetailsSha256(utr, source.CompanyNumber, declarantName, input.DeclarationDate,
+                CorporationTaxSupportedScopeDeclaration.Version,
+                CorporationTaxSupportedScopeDeclaration.Sha256),
             declarantName,
             input.DeclarationDate,
             identity.ActorReference,
             timeProvider.GetUtcNow(),
             accountRecord,
-            retainedPeriods);
+            retainedPeriods)
+        {
+            ScopeDeclarationVersion = CorporationTaxSupportedScopeDeclaration.Version,
+            ScopeDeclarationText = CorporationTaxSupportedScopeDeclaration.Text,
+            ScopeDeclarationSha256 = CorporationTaxSupportedScopeDeclaration.Sha256
+        };
         await preparationStore.InsertAsync(preparation, cancellationToken);
         return new(preparation, true, null);
     }
@@ -346,10 +360,12 @@ internal sealed class CorporationTaxPreparationService(
     }
 
     private static string ReturnDetailsSha256(string utr, string companyNumber,
-        string declarantName, DateOnly declarationDate) =>
+        string declarantName, DateOnly declarationDate, string scopeDeclarationVersion,
+        string scopeDeclarationSha256) =>
         CorporationTaxEvidenceDigests.Hash(string.Join("\n",
             utr.Trim(), companyNumber.Trim(), declarantName.Trim(),
-            declarationDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+            declarationDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            scopeDeclarationVersion, scopeDeclarationSha256));
 
     private static void Authorize(ClaimsPrincipal principal)
     {
