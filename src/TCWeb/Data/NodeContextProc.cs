@@ -2937,7 +2937,8 @@ namespace TradeControl.Web.Data
             decimal quantityRatio = 1.0000000m,
             decimal floatRatio = 0.25m,
             bool enableDividends = true,
-            DateTime? asOfDate = null
+            DateTime? asOfDate = null,
+            DateTime? companyIncorporationDate = null
         )
         {
             try
@@ -3088,6 +3089,14 @@ namespace TradeControl.Web.Data
                     p20.ParameterName = "@AsOfDate";
                     p20.Value = asOfDate.HasValue ? asOfDate.Value.Date : DBNull.Value;
                     command.Parameters.Add(p20);
+
+                    SqlParameter p21 = command.CreateParameter();
+                    p21.DbType = DbType.Date;
+                    p21.ParameterName = "@CompanyIncorporationDate";
+                    p21.Value = companyIncorporationDate.HasValue
+                        ? companyIncorporationDate.Value.Date
+                        : DBNull.Value;
+                    command.Parameters.Add(p21);
 
                     await command.ExecuteNonQueryAsync();
                 }

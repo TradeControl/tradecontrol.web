@@ -489,8 +489,9 @@
         [Display(Name = "Bank Name")]
         public string BankName { get; set; } = string.Empty;
 
+        [Required]
         [Display(Name = "Bank Address")]
-        public string? BankAddress { get; set; }
+        public string BankAddress { get; set; } = string.Empty;
 
         [Required]
         [StringLength(50)]

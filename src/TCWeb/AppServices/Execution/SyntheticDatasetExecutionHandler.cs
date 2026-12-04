@@ -50,7 +50,8 @@ namespace TradeControl.Web.AppServices.Execution
                 priceRatio: arguments.PriceRatio,
                 quantityRatio: arguments.QuantityRatio,
                 floatRatio: arguments.FloatRatio,
-                asOfDate: BusinessClock.TodayDateTime);
+                asOfDate: BusinessClock.TodayDateTime,
+                companyIncorporationDate: arguments.CompanyIncorporationDate);
 
             var templateManager = new TemplateManager(NodeContext, FileProvider);
             await templateManager.InitialiseBootstrap();

@@ -142,15 +142,41 @@ internal sealed class CorporationTaxCalculationReviewService(
 
         var factory = new ConnectionFactory();
         var taxReader = new TcBusinessTaxReader(factory);
+        var statutoryContext = await new TcStatutoryContextReader(factory, connectionString)
+            .ReadAsync(continuation.AccountsPeriodEnd, cancellationToken);
+        var accountsProfile = statutoryContext.Profiles.FirstOrDefault(value =>
+            value.ReportingTypeCode == "STATUTORY-ACCOUNTS"
+            && value.AuthorityCode == "COMPANIES-HOUSE");
+        var incorporationDate = statutoryContext.Settings
+            .Where(value => value.ProfileCode == accountsProfile?.ProfileCode
+                && value.SettingCode == CompaniesHouseReadinessService.CompanyIncorporationDateSettingCode)
+            .Select(value => CompaniesHouseReadinessService.TryParseCompanyIncorporationDate(
+                value.DisplayValue, out var parsed) ? parsed : (DateOnly?)null)
+            .SingleOrDefault();
+        var useIncorporationCalculation = incorporationDate == continuation.AccountsPeriodStart;
+        if (continuation.AccountsPeriodEnd.DayNumber
+                - continuation.AccountsPeriodStart.DayNumber + 1 > 366
+            && !useIncorporationCalculation)
+            throw new InvalidOperationException(
+                "A long Corporation Tax accounts period is supported only for first accounts beginning on the reviewed incorporation date.");
+        var categoryVersionId = useIncorporationCalculation
+            ? await taxReader.ReadActiveCategoryVersionAsync(connectionString, cancellationToken)
+            : null;
+        decimal openingLoss = 0m;
         var reviewedPeriods = new List<CorporationTaxPeriodReviewedInput>(filingPeriods.Length);
         var storedReviews = new Dictionary<ReportingWindow, CorporationTaxReviewedPeriodRecord?>();
         var proposedWindows = new HashSet<ReportingWindow>();
         var identity = await identityAccessor.GetRequiredAsync(cancellationToken);
         foreach (var period in filingPeriods)
         {
-            var liability = await taxReader.ReadCorporationTaxLiabilityAsync(connectionString,
-                period.PeriodStart.ToDateTime(TimeOnly.MinValue),
-                period.PeriodEnd.ToDateTime(TimeOnly.MinValue), cancellationToken);
+            var liability = useIncorporationCalculation
+                ? await taxReader.ReadFirstAccountsCorporationTaxLiabilityAsync(connectionString,
+                    period.PeriodStart.ToDateTime(TimeOnly.MinValue),
+                    period.PeriodEnd.ToDateTime(TimeOnly.MinValue), categoryVersionId!, openingLoss,
+                    cancellationToken)
+                : await taxReader.ReadCorporationTaxLiabilityAsync(connectionString,
+                    period.PeriodStart.ToDateTime(TimeOnly.MinValue),
+                    period.PeriodEnd.ToDateTime(TimeOnly.MinValue), cancellationToken);
             var window = new ReportingWindow(period.PeriodStart, period.PeriodEnd);
             var stored = await reviewStore.GetAsync(identity.TenantReference,
                 period.LogicalIdentity, cancellationToken);
@@ -176,6 +202,7 @@ internal sealed class CorporationTaxCalculationReviewService(
             reviewedPeriods.Add(reviewed);
             storedReviews.Add(window, stored);
             if (isProposed) proposedWindows.Add(window);
+            openingLoss = liability.ClosingLoss;
         }
 
         var source = await new TcCorporationTaxSourceReader(factory, connectionString).ReadAsync(new(
@@ -302,9 +329,21 @@ internal sealed class CorporationTaxCalculationReviewService(
                 StringComparison.Ordinal))
             throw new InvalidOperationException(
                 "The Corporation Tax review was not saved because the proposed input could not be verified.");
-        if (!proposed.IsReady)
+        // A long first-accounts period is reviewed one CT period at a time.  At this point the
+        // other period may be filing-ready but not yet attributable to a reviewer, so the final
+        // all-period IsReady flag cannot be required until preparation.  Preserve the material
+        // gates here: the complete accounts-period calculation must reconcile and every split
+        // liability must itself be filing-ready.
+        if (!proposed.Reconciliation.IsReconciled)
             throw new InvalidOperationException(
-                "The Corporation Tax review was not saved because the proposed values do not reconcile to the accepted accounts or are not filing-ready.");
+                $"The Corporation Tax review was not saved because the complete accounts-period calculation does not reconcile. Accounting difference: {proposed.Reconciliation.AccountingProfitDifference:F5}; Corporation Tax difference: {proposed.Reconciliation.TaxChargeDifference:F5}.");
+        var periodsNotReady = proposed.Periods
+            .Where(value => !value.IsFilingReady)
+            .Select(value => $"{value.PeriodStart:yyyy-MM-dd} to {value.PeriodEnd:yyyy-MM-dd}")
+            .ToArray();
+        if (periodsNotReady.Length > 0)
+            throw new InvalidOperationException(
+                $"The Corporation Tax review was not saved because these periods are not filing-ready: {string.Join(", ", periodsNotReady)}.");
 
         var identity = await identityAccessor.GetRequiredAsync(principal, cancellationToken);
         var saved = new CorporationTaxReviewedPeriodRecord(

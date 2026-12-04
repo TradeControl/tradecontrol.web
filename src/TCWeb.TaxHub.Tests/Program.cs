@@ -87,11 +87,11 @@ AssertThrows<ArgumentException>(() => new CorporationTaxFilingPlanIdentity("tena
     "A Corporation Tax filing plan accepted a period longer than twelve months.");
 var longAccountsPeriods = CorporationTaxFilingScopeResolver.CreatePeriods("tenant-a",
     new string('A', 64), new string('B', 64),
-    new DateOnly(2025, 1, 1), new DateOnly(2026, 6, 30));
+    new DateOnly(2025, 6, 1), new DateOnly(2026, 6, 30));
 Assert(longAccountsPeriods.Count == 2
-    && longAccountsPeriods[0].PeriodStart == new DateOnly(2025, 1, 1)
-    && longAccountsPeriods[0].PeriodEnd == new DateOnly(2025, 12, 31)
-    && longAccountsPeriods[1].PeriodStart == new DateOnly(2026, 1, 1)
+    && longAccountsPeriods[0].PeriodStart == new DateOnly(2025, 6, 1)
+    && longAccountsPeriods[0].PeriodEnd == new DateOnly(2026, 5, 31)
+    && longAccountsPeriods[1].PeriodStart == new DateOnly(2026, 6, 1)
     && longAccountsPeriods[1].PeriodEnd == new DateOnly(2026, 6, 30)
     && longAccountsPeriods[0].LogicalIdentity != longAccountsPeriods[1].LogicalIdentity,
     "A long accepted accounts period does not produce two distinct contiguous CT filing identities.");
@@ -99,6 +99,22 @@ AssertThrows<InvalidOperationException>(() => CorporationTaxFilingScopeResolver.
         "tenant-a", new string('A', 64), new string('B', 64),
         new DateOnly(2024, 1, 1), new DateOnly(2026, 1, 1)),
     "An accounts period requiring more than two Corporation Tax returns entered the supported filing scope.");
+var longAccountsReadiness = new TaxHubCompaniesHouseReadiness
+{
+    FilingInputs = new()
+    {
+        PeriodStart = new DateOnly(2025, 6, 1),
+        PeriodEnd = new DateOnly(2026, 6, 30),
+        IsFirstAccountsPeriod = true
+    }
+};
+Assert(TaxHubService.TryResolveAccountsEvidencePeriodStart(longAccountsReadiness,
+        out var longAccountsEvidenceStart)
+    && longAccountsEvidenceStart == new DateTime(2025, 6, 1),
+    "First-accounts evidence reverted to the financial-year start instead of the incorporation-date boundary.");
+Assert(!TaxHubService.TryResolveAccountsEvidencePeriodStart(new TaxHubCompaniesHouseReadiness(),
+        out _),
+    "Accounts evidence did not fail closed when the statutory period start was unavailable.");
 var tenantAmbient = new TenantAmbientContext();
 using (var tenantContext = new TenantContext(tenantAmbient))
 {
@@ -670,6 +686,26 @@ Assert(octoberYearBounds.PeriodStart == new DateTime(2026, 10, 1)
        && octoberYearBounds.LastPeriodStart == new DateTime(2027, 9, 1)
        && octoberYearBounds.PeriodEnd == new DateTime(2027, 9, 30),
     "Companies House readiness reverted to calendar-month ordering for an October financial year.");
+var firstAccountsPeriod = CompaniesHouseReadinessService.ResolveAccountsPeriod(
+    new DateOnly(2025, 7, 1), new DateOnly(2026, 6, 30), new DateOnly(2025, 6, 1));
+Assert(firstAccountsPeriod.PeriodStart == new DateOnly(2025, 6, 1)
+       && firstAccountsPeriod.IsFirstAccountsPeriod,
+    "Companies House readiness did not derive the natural 13-month first-accounts period from incorporation.");
+var subsequentAccountsPeriod = CompaniesHouseReadinessService.ResolveAccountsPeriod(
+    new DateOnly(2026, 7, 1), new DateOnly(2027, 6, 30), new DateOnly(2025, 6, 1));
+Assert(subsequentAccountsPeriod.PeriodStart == new DateOnly(2026, 7, 1)
+       && !subsequentAccountsPeriod.IsFirstAccountsPeriod,
+    "Companies House readiness incorrectly reused incorporation for subsequent accounts.");
+var maximumFirstAccountsPeriod = CompaniesHouseReadinessService.ResolveAccountsPeriod(
+    new DateOnly(2025, 7, 1), new DateOnly(2026, 6, 30), new DateOnly(2025, 1, 1));
+Assert(maximumFirstAccountsPeriod.PeriodStart == new DateOnly(2025, 1, 1)
+       && maximumFirstAccountsPeriod.IsFirstAccountsPeriod,
+    "Companies House readiness rejected the exact 18-month first-accounts boundary.");
+Assert(CompaniesHouseReadinessService.TryParseCompanyIncorporationDate("2025-06-01",
+           out var parsedIncorporationDate)
+       && parsedIncorporationDate == new DateOnly(2025, 6, 1)
+       && !CompaniesHouseReadinessService.TryParseCompanyIncorporationDate("01/06/2025", out _),
+    "Companies House readiness did not enforce the canonical incorporation-date representation.");
 var statutoryVersion = new SourceVersion("test", "01", null);
 var nonVatContext = new StatutoryContextSnapshot(
     new("HOME", "Example Ltd", 0, "GB", "EW", "GBP", "01234567", null,
@@ -912,6 +948,12 @@ var companiesHouseReviewService = File.ReadAllText(Path.Combine(root, "src", "TC
     "TaxHub", "CompaniesHouse", "CompaniesHousePreparationReviewService.cs"));
 var companiesHouseReadinessService = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "TaxHub", "CompaniesHouse", "CompaniesHouseReadinessService.cs"));
+var corporationTaxSourceReader = File.ReadAllText(Path.Combine(root, "src", "tax-hub", "src",
+    "TradeControl.Tax.UK.Adapters.TradeControl", "Readers", "TcCorporationTaxSourceReader.cs"));
+var corporationTaxBusinessReader = File.ReadAllText(Path.Combine(root, "src", "tax-hub", "src",
+    "TradeControl.Tax.UK.Adapters.TradeControl", "Readers", "TcBusinessTaxReader.cs"));
+var firstAccountsCorporationTaxFunction = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src",
+    "tcNodeDb4", "Cash", "Functions", "fnTaxCorpFirstAccountsLiabilityUKByVersion.sql"));
 var companiesHouseContinuationService = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "TaxHub", "CompaniesHouse", "CompaniesHouseFilingContinuationService.cs"));
 var appServiceRegistration = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
@@ -1325,7 +1367,8 @@ Assert(taxHubService.Contains("totalsQuery = totalsQuery.Where(t => t.StartOn ==
     && taxHubService.Contains("Statement StartOn is the Corporation Tax liability payment date",
         StringComparison.Ordinal),
     "Tax Hub filters no longer preserve the distinct VAT-period and Corporation Tax cash-statement semantics.");
-Assert(businessTaxWorkspaceComponent.Contains("No submission action is available from this screen", StringComparison.Ordinal)
+Assert(businessTaxWorkspaceComponent.Contains("Development preparation and validation are available above", StringComparison.Ordinal)
+    && businessTaxWorkspaceComponent.Contains("cannot authorise a genuine HMRC submission", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("exact full accounts accepted by Companies House", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("recalculated from Trade Control transactions", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("any later mismatch will stop the filing for review", StringComparison.Ordinal)
@@ -1350,6 +1393,8 @@ Assert(businessTaxWorkspaceComponent.Contains("Companies House has acknowledged 
     && businessTaxWorkspaceComponent.Contains("Do not submit another set of accounts", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("_companiesHouseFilings", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("MatchesSelectedFinancialYear(value)", StringComparison.Ordinal)
+    && businessTaxWorkspaceComponent.Contains("filing.AccountsPeriodEnd == selectedEnd", StringComparison.Ordinal)
+    && !businessTaxWorkspaceComponent.Contains("filing.AccountsPeriodStart == selectedStart", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("they do not match the selected financial year", StringComparison.Ordinal)
     && taxHubService.Contains("SelectedFinancialYearStart = selectedFinancialYearStart", StringComparison.Ordinal)
     && taxHubService.Contains("SelectedFinancialYearEnd = selectedFinancialYearEnd", StringComparison.Ordinal),
@@ -1385,7 +1430,9 @@ Assert(corporationTaxCalculationReviewService.Contains("ReadAcceptedForCorporati
 Assert(corporationTaxCalculationReviewService.Contains("SavePeriodAsync", StringComparison.Ordinal)
     && corporationTaxCalculationReviewService.Contains("proposedReview", StringComparison.Ordinal)
     && corporationTaxCalculationReviewService.Contains("var proposed = await BuildAsync", StringComparison.Ordinal)
-    && corporationTaxCalculationReviewService.Contains("The Corporation Tax review was not saved because the proposed values do not reconcile", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains("proposed.Reconciliation.IsReconciled", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains("periodsNotReady", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains("complete accounts-period calculation does not reconcile", StringComparison.Ordinal)
     && corporationTaxCalculationReviewService.IndexOf("var proposed = await BuildAsync", StringComparison.Ordinal)
         < corporationTaxCalculationReviewService.IndexOf("TrySaveAsync(saved", StringComparison.Ordinal)
     && corporationTaxCalculationReviewService.Contains("SourceSha256", StringComparison.Ordinal)
@@ -1507,6 +1554,9 @@ Assert(corporationTaxTransactionService.Contains("ReadOutcomeAsync", StringCompa
 Assert(companiesHouseReviewService.Contains("ReadTaxOnProfitAsync", StringComparison.Ordinal)
     && companiesHouseReviewService.Contains("CorporationTaxPeriodAllocation.Split", StringComparison.Ordinal)
     && companiesHouseReviewService.Contains("ReadCorporationTaxLiabilityAsync", StringComparison.Ordinal)
+    && companiesHouseReviewService.Contains("ReadFirstAccountsCorporationTaxLiabilityAsync", StringComparison.Ordinal)
+    && companiesHouseReviewService.Contains("accountsPeriod.Start == incorporationDate", StringComparison.Ordinal)
+    && companiesHouseReviewService.Contains("openingLoss = liability.ClosingLoss", StringComparison.Ordinal)
     && companiesHouseReviewService.Contains("liability.IsFilingReady", StringComparison.Ordinal)
     && companiesHouseReviewService.Contains("taxOnProfit += liability.TaxDue", StringComparison.Ordinal)
     && companiesHouseReviewService.Contains("new(companyNumber, true, true, taxOnProfit, comparativeTaxOnProfit",
@@ -1514,6 +1564,32 @@ Assert(companiesHouseReviewService.Contains("ReadTaxOnProfitAsync", StringCompar
     && !companiesHouseReviewService.Contains("new(companyNumber, true, true, 0m, period.Comparative is null ? null : 0m",
         StringComparison.Ordinal),
     "Companies House preparation no longer derives its current and comparative tax-on-profit facts from the filing-ready CT liability.");
+Assert(corporationTaxSourceReader.Contains("value.ReportingTypeCode == StatutoryAccountsReportingType", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("value.AuthorityCode == CompaniesHouseAuthority", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("value.ProfileCode == accountsProfile?.ProfileCode", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("accountsPeriod.Start", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("ReadFirstAccountsCorporationTaxLiabilityAsync", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("openingLoss = liability.ClosingLoss", StringComparison.Ordinal)
+    && corporationTaxBusinessReader.Contains("Cash.fnTaxCorpFirstAccountsLiabilityUKByVersion", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("WHERE code.CashTypeCode < 3", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("payment.PaidInValue - payment.PaidOutValue", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("account.AccountTypeCode = 2", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("AccountingDepreciation", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("profit.AccountingResult + depreciation.AccountingDepreciation", StringComparison.Ordinal)
+    && corporationTaxSourceReader.Contains("liability.AccountingDepreciation", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("Cash.fnTaxCorpMarginalReliefUK", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("@OpeningLoss", StringComparison.Ordinal)
+    && firstAccountsCorporationTaxFunction.Contains("IsAccrualReady = CONVERT(bit, 0)", StringComparison.Ordinal),
+    "The exceptional first-accounts CT path no longer remains incorporation-bound, loss-sequential, filing-only or aligned with normal transaction and marginal-relief semantics.");
+Assert(corporationTaxCalculationReviewService.Contains(
+        "incorporationDate == continuation.AccountsPeriodStart", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains(
+        "ReadFirstAccountsCorporationTaxLiabilityAsync", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains(
+        "openingLoss = liability.ClosingLoss", StringComparison.Ordinal)
+    && corporationTaxCalculationReviewService.Contains(
+        "ReadCorporationTaxLiabilityAsync", StringComparison.Ordinal),
+    "The File Return calculation review no longer selects the isolated first-accounts liability path while preserving the normal annual path.");
 Assert(accountsWorkspaceComponent.Contains("ActivePanelIndexChanged=\"LoadSectionAsync\"", StringComparison.Ordinal)
     && accountsWorkspaceComponent.Contains("_loadedSections.Contains(section)", StringComparison.Ordinal)
     && accountsWorkspaceComponent.Contains("TaxHubAccountsWorkspaceSection.Filing", StringComparison.Ordinal)

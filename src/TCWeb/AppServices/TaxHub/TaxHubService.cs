@@ -809,11 +809,9 @@ namespace TradeControl.Web.AppServices.TaxHub
                 if (section == TaxHubAccountsWorkspaceSection.Filing)
                 {
                     bankCashEvidence = await BuildBankCashEvidenceAsync(selectedPeriodInfo!.YearNumber, selectedPeriod, effectiveDate);
-                    var yearStart = await _nodeContext.App_tbYearPeriods
-                        .AsNoTracking()
-                        .Where(period => period.YearNumber == selectedPeriodInfo!.YearNumber)
-                        .MinAsync(period => period.StartOn);
-                    fixedAssetEvidence = await BuildFixedAssetEvidenceAsync(selectedPeriodInfo.YearNumber, yearStart, selectedPeriod, effectiveDate);
+                    if (TryResolveAccountsEvidencePeriodStart(companiesHouse, out var accountsPeriodStart))
+                        fixedAssetEvidence = await BuildFixedAssetEvidenceAsync(selectedPeriodInfo.YearNumber,
+                            accountsPeriodStart, selectedPeriod, effectiveDate);
                 }
             }
 
@@ -948,9 +946,23 @@ namespace TradeControl.Web.AppServices.TaxHub
             };
         }
 
+        internal static bool TryResolveAccountsEvidencePeriodStart(
+            TaxHubCompaniesHouseReadiness readiness,
+            out DateTime accountsPeriodStart)
+        {
+            if (readiness.FilingInputs.PeriodStart == default)
+            {
+                accountsPeriodStart = default;
+                return false;
+            }
+
+            accountsPeriodStart = readiness.FilingInputs.PeriodStart.ToDateTime(TimeOnly.MinValue);
+            return true;
+        }
+
         private async Task<TaxHubFixedAssetEvidence> BuildFixedAssetEvidenceAsync(
             short yearNumber,
-            DateTime yearStart,
+            DateTime accountsPeriodStart,
             DateTime selectedPeriod,
             DateOnly effectiveDate)
         {
@@ -988,7 +1000,7 @@ namespace TradeControl.Web.AppServices.TaxHub
                         FROM Cash.tbPayment AS payment
                         WHERE payment.AccountCode = account.AccountCode
                           AND payment.PaymentStatusCode = 1
-                          AND payment.PaidOn >= @YearStart
+                          AND payment.PaidOn >= @AccountsPeriodStart
                           AND payment.PaidOn < DATEADD(DAY, 1, @EffectiveDate)
                     ) AS movements
                     WHERE account.AccountTypeCode = 2
@@ -1035,11 +1047,11 @@ namespace TradeControl.Web.AppServices.TaxHub
                 selectedPeriodParameter.Value = selectedPeriod;
                 command.Parameters.Add(selectedPeriodParameter);
 
-                var yearStartParameter = command.CreateParameter();
-                yearStartParameter.ParameterName = "@YearStart";
-                yearStartParameter.DbType = DbType.DateTime;
-                yearStartParameter.Value = yearStart;
-                command.Parameters.Add(yearStartParameter);
+                var accountsPeriodStartParameter = command.CreateParameter();
+                accountsPeriodStartParameter.ParameterName = "@AccountsPeriodStart";
+                accountsPeriodStartParameter.DbType = DbType.DateTime;
+                accountsPeriodStartParameter.Value = accountsPeriodStart;
+                command.Parameters.Add(accountsPeriodStartParameter);
 
                 var effectiveDateParameter = command.CreateParameter();
                 effectiveDateParameter.ParameterName = "@EffectiveDate";
@@ -1119,7 +1131,7 @@ namespace TradeControl.Web.AppServices.TaxHub
 
             var canonical = new StringBuilder()
                 .Append("fixed-assets/v2\n")
-                .Append(yearStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('|')
+                .Append(accountsPeriodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('|')
                 .Append(effectiveDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('\n')
                 .Append(opening.ToString("0.00000", CultureInfo.InvariantCulture)).Append('|')
                 .Append(increasesTotal.ToString("0.00000", CultureInfo.InvariantCulture)).Append('|')
@@ -1149,7 +1161,7 @@ namespace TradeControl.Web.AppServices.TaxHub
 
             return new TaxHubFixedAssetEvidence
             {
-                PeriodStart = DateOnly.FromDateTime(yearStart),
+                PeriodStart = DateOnly.FromDateTime(accountsPeriodStart),
                 EffectiveDate = effectiveDate,
                 Assets = assets,
                 OpeningCarryingValue = opening,

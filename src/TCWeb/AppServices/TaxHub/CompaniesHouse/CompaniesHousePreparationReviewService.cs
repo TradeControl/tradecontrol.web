@@ -280,11 +280,12 @@ internal sealed class CompaniesHousePreparationReviewService(
 
         var taxReader = new TcBusinessTaxReader(new ConnectionFactory());
         var taxOnProfit = await ReadTaxOnProfitAsync(taxReader, connectionString,
-            period.Current, cancellationToken);
+            period.Current, period.IsFirstAccountsPeriod, period.IncorporationDate,
+            categoryTreeBefore.VersionId, cancellationToken);
         decimal? comparativeTaxOnProfit = period.Comparative is null
             ? null
             : await ReadTaxOnProfitAsync(taxReader, connectionString, period.Comparative,
-                cancellationToken);
+                false, period.IncorporationDate, categoryTreeBefore.VersionId, cancellationToken);
         var request = new CompanyProjectionRequest(
             asOfDate,
             period.Current,
@@ -780,13 +781,15 @@ internal sealed class CompaniesHousePreparationReviewService(
             throw new CompaniesHousePreparationStaleException(
                 "The Companies House identity changed after preparation.");
 
+        var currentCategoryTree = await categoryTreeEvidence.ReadActiveAsync(cancellationToken);
         var taxReader = new TcBusinessTaxReader(new ConnectionFactory());
         var taxOnProfit = await ReadTaxOnProfitAsync(taxReader, connectionString,
-            period.Current, cancellationToken);
+            period.Current, period.IsFirstAccountsPeriod, period.IncorporationDate,
+            currentCategoryTree.VersionId, cancellationToken);
         decimal? comparativeTaxOnProfit = period.Comparative is null
             ? null
             : await ReadTaxOnProfitAsync(taxReader, connectionString, period.Comparative,
-                cancellationToken);
+                false, period.IncorporationDate, currentCategoryTree.VersionId, cancellationToken);
         var request = new CompanyProjectionRequest(
             asOfDate,
             period.Current,
@@ -809,7 +812,6 @@ internal sealed class CompaniesHousePreparationReviewService(
         var currentFullAccounts = accountsPreparer.Prepare(accounts, false,
             $"{source.Identity.SubjectName} statutory accounts",
             $"{source.Identity.SubjectCode}-full-accounts.xhtml", source.Versions);
-        var currentCategoryTree = await categoryTreeEvidence.ReadActiveAsync(cancellationToken);
         var currentAccountsSnapshot = CompaniesHouseAccountsSnapshot.Create(
             preparation.CompanyIdentitySha256, preparation.PeriodStart, preparation.PeriodEnd,
             preparation.FilingProfile, Snapshot(source.Versions), preparation.ReviewedInputSha256!,
@@ -880,7 +882,8 @@ internal sealed class CompaniesHousePreparationReviewService(
         $"/TaxHub/CompaniesHouse/Preparation/{preparation.Reference}/Draft.pdf",
         preparation.RevisionComparison);
 
-    private async Task<(ReportingWindow Current, ReportingWindow? Comparative, DateOnly LastPeriodStart)>
+    private async Task<(ReportingWindow Current, ReportingWindow? Comparative, DateOnly LastPeriodStart,
+        bool IsFirstAccountsPeriod, DateOnly IncorporationDate)>
         ResolvePeriodAsync(short yearNumber, CancellationToken cancellationToken)
     {
         var currentStarts = await nodeContext.App_tbYearPeriods.AsNoTracking()
@@ -891,6 +894,30 @@ internal sealed class CompaniesHousePreparationReviewService(
         if (currentStarts.Length == 0)
             throw new InvalidOperationException("The selected accounting year was not found.");
         var currentBounds = CompaniesHouseReadinessService.ResolvePeriodBounds(currentStarts);
+        var financialYearStart = DateOnly.FromDateTime(currentBounds.PeriodStart);
+        var periodEnd = DateOnly.FromDateTime(currentBounds.PeriodEnd);
+
+        var connectionString = nodeContext.Database.GetConnectionString();
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("The statutory accounting source is unavailable.");
+        var context = await new TcStatutoryContextReader(new ConnectionFactory(), connectionString)
+            .ReadAsync(periodEnd, cancellationToken);
+        var profile = context.Profiles.FirstOrDefault(item =>
+            item.ReportingTypeCode == "STATUTORY-ACCOUNTS"
+            && item.AuthorityCode == "COMPANIES-HOUSE")
+            ?? throw new InvalidOperationException(
+                "The Companies House statutory-accounts reporting profile is missing.");
+        var incorporationSetting = context.Settings.FirstOrDefault(item =>
+            item.ProfileCode == profile.ProfileCode
+            && item.SettingCode == CompaniesHouseReadinessService.CompanyIncorporationDateSettingCode)
+            ?? throw new InvalidOperationException(
+                "Enter the company incorporation date in the Companies House reporting profile.");
+        if (!CompaniesHouseReadinessService.TryParseCompanyIncorporationDate(
+                incorporationSetting.DisplayValue, out var incorporationDate))
+            throw new InvalidOperationException(
+                "The company incorporation date in the Companies House reporting profile is invalid.");
+        var resolvedCurrent = CompaniesHouseReadinessService.ResolveAccountsPeriod(
+            financialYearStart, periodEnd, incorporationDate);
 
         var priorYear = await nodeContext.App_tbYears.AsNoTracking()
             .Where(item => item.YearNumber < yearNumber && item.CashStatusCode == 2)
@@ -898,7 +925,7 @@ internal sealed class CompaniesHousePreparationReviewService(
             .Select(item => (short?)item.YearNumber)
             .FirstOrDefaultAsync(cancellationToken);
         ReportingWindow? comparative = null;
-        if (priorYear.HasValue)
+        if (!resolvedCurrent.IsFirstAccountsPeriod && priorYear.HasValue)
         {
             var priorStarts = await nodeContext.App_tbYearPeriods.AsNoTracking()
                 .Where(item => item.YearNumber == priorYear.Value)
@@ -912,23 +939,36 @@ internal sealed class CompaniesHousePreparationReviewService(
                 DateOnly.FromDateTime(priorBounds.PeriodEnd));
         }
 
-        return (new(DateOnly.FromDateTime(currentBounds.PeriodStart),
-                DateOnly.FromDateTime(currentBounds.PeriodEnd)),
-            comparative, DateOnly.FromDateTime(currentBounds.LastPeriodStart));
+        return (new(resolvedCurrent.PeriodStart, periodEnd),
+            comparative, DateOnly.FromDateTime(currentBounds.LastPeriodStart),
+            resolvedCurrent.IsFirstAccountsPeriod, incorporationDate);
     }
 
     private static async Task<decimal> ReadTaxOnProfitAsync(TcBusinessTaxReader taxReader,
         string connectionString, ReportingWindow accountsPeriod,
+        bool isFirstAccountsPeriod, DateOnly incorporationDate, string categoryVersionId,
         CancellationToken cancellationToken)
     {
+        var useIncorporationCalculation = isFirstAccountsPeriod
+            && accountsPeriod.Start == incorporationDate;
+        if (isFirstAccountsPeriod && !useIncorporationCalculation)
+            throw new InvalidOperationException(
+                "The first-accounts Corporation Tax period does not begin on the reviewed incorporation date.");
+
         var allocation = CorporationTaxPeriodAllocation.Split(
             new ReportingPeriod(accountsPeriod.Start, accountsPeriod.End));
         decimal taxOnProfit = 0m;
+        decimal openingLoss = 0m;
         foreach (var period in allocation.CorporationTaxPeriods)
         {
-            var liability = await taxReader.ReadCorporationTaxLiabilityAsync(connectionString,
-                period.Start.ToDateTime(TimeOnly.MinValue),
-                period.End.ToDateTime(TimeOnly.MinValue), cancellationToken);
+            var liability = useIncorporationCalculation
+                ? await taxReader.ReadFirstAccountsCorporationTaxLiabilityAsync(connectionString,
+                    period.Start.ToDateTime(TimeOnly.MinValue),
+                    period.End.ToDateTime(TimeOnly.MinValue), categoryVersionId, openingLoss,
+                    cancellationToken)
+                : await taxReader.ReadCorporationTaxLiabilityAsync(connectionString,
+                    period.Start.ToDateTime(TimeOnly.MinValue),
+                    period.End.ToDateTime(TimeOnly.MinValue), cancellationToken);
             var finding = liability.RateFindingCode
                 ?? liability.ProfileFindingCode
                 ?? liability.KernelFindingCode;
@@ -937,6 +977,7 @@ internal sealed class CompaniesHousePreparationReviewService(
                     $"The Corporation Tax charge for {period.Start:d MMM yyyy} to {period.End:d MMM yyyy} is not filing-ready"
                     + (finding is null ? "." : $" ({finding})."));
             taxOnProfit += liability.TaxDue;
+            openingLoss = liability.ClosingLoss;
         }
 
         return taxOnProfit;

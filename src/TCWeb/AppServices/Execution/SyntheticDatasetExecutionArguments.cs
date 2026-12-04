@@ -1,3 +1,5 @@
+using System;
+
 namespace TradeControl.Web.AppServices.Execution
 {
     public class SyntheticDatasetExecutionArguments
@@ -17,5 +19,7 @@ namespace TradeControl.Web.AppServices.Execution
         public decimal QuantityRatio { get; set; } = 1.0000000m;
 
         public decimal FloatRatio { get; set; } = 0.25m;
+
+        public DateTime? CompanyIncorporationDate { get; set; }
     }
 }

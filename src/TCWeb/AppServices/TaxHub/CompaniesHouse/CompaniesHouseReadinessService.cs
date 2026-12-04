@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
     : ICompaniesHouseReadinessService
 {
     private const decimal EquityBridgeTolerance = 0.10m;
+    internal const string CompanyIncorporationDateSettingCode = "COMPANY-INCORPORATION-DATE";
 
     public async Task<TaxHubCompaniesHouseReadiness> AssessAsync(short yearNumber,
         DateTime selectedPeriodStart, CancellationToken cancellationToken = default)
@@ -62,8 +64,6 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
         var isClosed = year.CashStatusCode == 2;
         var areAllPeriodsClosed = AreAllPeriodsClosed(
             periods.Select(period => period.CashStatusCode));
-        var priorClosedYearExists = await nodeContext.App_tbYears.AsNoTracking()
-            .AnyAsync(item => item.YearNumber < yearNumber && item.CashStatusCode == 2, cancellationToken);
         StatutoryContextSnapshot context;
         try
         {
@@ -104,6 +104,37 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
         else if (!profile.IsReviewed)
             Block("CH-PROFILE-UNREVIEWED", "The Companies House statutory-accounts reporting profile has not been reviewed.");
 
+        var accountsPeriodStart = DateOnly.FromDateTime(firstPeriod);
+        var isFirstAccountsPeriod = false;
+        if (profile is not null)
+        {
+            var incorporationSetting = context.Settings.FirstOrDefault(item =>
+                item.ProfileCode == profile.ProfileCode
+                && item.SettingCode == CompanyIncorporationDateSettingCode);
+            if (incorporationSetting is null)
+                Block("CH-INCORPORATION-DATE-MISSING",
+                    "Enter the company incorporation date in the Companies House reporting profile.");
+            else if (!TryParseCompanyIncorporationDate(incorporationSetting.DisplayValue,
+                         out var incorporationDate))
+                Block("CH-INCORPORATION-DATE-INVALID",
+                    "The company incorporation date in the Companies House reporting profile is invalid.");
+            else
+            {
+                try
+                {
+                    var resolved = ResolveAccountsPeriod(accountsPeriodStart, periodEnd,
+                        incorporationDate);
+                    accountsPeriodStart = resolved.PeriodStart;
+                    isFirstAccountsPeriod = resolved.IsFirstAccountsPeriod;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    Block("CH-INCORPORATION-DATE-AFTER-PERIOD",
+                        "The company incorporation date is after the selected accounting period.");
+                }
+            }
+        }
+
         foreach (var finding in VerifyCompaniesHouseContext(context, profile?.ProfileCode))
             Block($"CH-{finding.Code}", finding.Message);
 
@@ -121,8 +152,8 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
             IsEligible = isEligible,
             Status = isEligible ? "Ready to prepare document" : "Not ready",
             CompanyNumberDisplay = MaskCompanyNumber(NormalizeCompanyNumber(context.Identity.CompanyNumber)),
-            PeriodDisplay = $"{firstPeriod:dd MMM yyyy} – {periodEndDateTime:dd MMM yyyy}",
-            AccountsSequence = priorClosedYearExists ? "Subsequent accounts with comparatives" : "First accounts",
+            PeriodDisplay = $"{accountsPeriodStart:dd MMM yyyy} – {periodEndDateTime:dd MMM yyyy}",
+            AccountsSequence = isFirstAccountsPeriod ? "First accounts" : "Subsequent accounts with comparatives",
             EquityBridgeStatus = equityVariance.HasValue
                 ? $"{(Math.Abs(equityVariance.Value) <= EquityBridgeTolerance ? "Pass" : "Fail")} · variance {equityVariance.Value:0.00}"
                 : "Missing",
@@ -131,9 +162,9 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
             ExternalRequestMade = false,
             FilingInputs = new()
             {
-                PeriodStart = DateOnly.FromDateTime(firstPeriod),
+                PeriodStart = accountsPeriodStart,
                 PeriodEnd = periodEnd,
-                IsFirstAccountsPeriod = !priorClosedYearExists,
+                IsFirstAccountsPeriod = isFirstAccountsPeriod,
                 PrincipalActivity = accountsDefaults?.PrincipalActivity.Value ?? string.Empty,
                 AccountingPolicies = accountsDefaults?.AccountingPolicies.Value ?? string.Empty,
                 AverageEmployees = accountsDefaults?.AverageEmployees.Value ?? 0,
@@ -226,5 +257,23 @@ public sealed class CompaniesHouseReadinessService(NodeContext nodeContext)
         var last = ordered[^1];
         return (ordered[0], last,
             new DateTime(last.Year, last.Month, DateTime.DaysInMonth(last.Year, last.Month)));
+    }
+
+    internal static bool TryParseCompanyIncorporationDate(string? value, out DateOnly date) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out date);
+
+    internal static (DateOnly PeriodStart, bool IsFirstAccountsPeriod) ResolveAccountsPeriod(
+        DateOnly financialYearStart, DateOnly periodEnd, DateOnly incorporationDate)
+    {
+        if (financialYearStart > periodEnd)
+            throw new ArgumentOutOfRangeException(nameof(financialYearStart));
+        if (incorporationDate > periodEnd)
+            throw new ArgumentOutOfRangeException(nameof(incorporationDate));
+
+        var earliestPermittedFirstAccountsStart = periodEnd.AddDays(1).AddMonths(-18);
+        return incorporationDate >= earliestPermittedFirstAccountsStart
+            ? (incorporationDate, true)
+            : (financialYearStart, false);
     }
 }

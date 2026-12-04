@@ -470,11 +470,23 @@ else
                                         </div>
                                     </div>
                                 }
+                                else if (Continuation is null && _acceptedAccounts.Count > 0)
+                                {
+                                    <div class="alert alert-info mb-0" role="status">
+                                        Choose the accepted accounts above to begin the Corporation Tax review.
+                                    </div>
+                                }
+                                else if (Continuation?.AcceptanceSimulated == true)
+                                {
+                                    <div class="alert alert-warning mb-0" role="status">
+                                        Development preparation and validation are available above. This simulated
+                                        Companies House acceptance cannot authorise a genuine HMRC submission.
+                                    </div>
+                                }
                                 else
                                 {
                                     <div class="alert alert-warning mb-0" role="status">
-                                        Filing remains locked while the production Corporation Tax journey is being introduced.
-                                        No submission action is available from this screen.
+                                        HMRC submission remains locked until the exact return has been reviewed and approved.
                                     </div>
                                 }
                             </div>
@@ -730,9 +742,7 @@ else
              "The Corporation Tax calculation period has no filing identity.");
 
     private bool MatchesSelectedFinancialYear(CompaniesHouseFilingContinuation filing) =>
-        Workspace?.SelectedFinancialYearStart is { } selectedStart
-        && Workspace.SelectedFinancialYearEnd is { } selectedEnd
-        && filing.AccountsPeriodStart == selectedStart
+        Workspace?.SelectedFinancialYearEnd is { } selectedEnd
         && filing.AccountsPeriodEnd == selectedEnd;
 
     private static string CompaniesHouseGateTitle(CompaniesHouseFilingContinuation filing) => filing switch
