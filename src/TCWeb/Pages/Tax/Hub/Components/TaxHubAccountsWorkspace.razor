@@ -263,6 +263,33 @@ else
                                         <dd class="col-md-9 font-monospace">@_existingFiling.SupportReference</dd>
                                     }
                                 </dl>
+                                @if (_existingFiling.State == CompaniesHouseConversationState.Prepared
+                                    && CompaniesHouseHost.Value.DispatchMode == CompaniesHouseDispatchMode.OfficialTestSingleSend)
+                                {
+                                    <div class="border border-warning rounded p-3 d-flex flex-column gap-3">
+                                        <div>
+                                            <strong>Continue this prepared official-test submission</strong>
+                                            <div class="small text-muted mt-1">
+                                                Preparation was completed, but no request was sent. Continue this retained
+                                                conversation; do not prepare or stage another submission.
+                                            </div>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="confirm-prepared-ch-dispatch"
+                                                   @bind="_preparedDispatchConfirmed" />
+                                            <label class="form-check-label" for="confirm-prepared-ch-dispatch">
+                                                I understand this sends the existing approved package once to the Companies House official test gateway.
+                                            </label>
+                                        </div>
+                                        <div>
+                                            <button type="button" class="btn btn-danger"
+                                                    disabled="@(!_preparedDispatchConfirmed || _dispatchingPreparedFiling)"
+                                                    @onclick="DispatchPreparedFiling">
+                                                @(_dispatchingPreparedFiling ? "Sending existing submission…" : "Send existing submission once")
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
                                 @if (_existingFiling.State == CompaniesHouseConversationState.Accepted)
                                 {
                                     @if (_existingFiling.AcceptanceSimulated)
@@ -476,6 +503,8 @@ else
     private string? _filingContinuationError;
     private bool _checkingFilingStatus;
     private bool _simulatingAcceptance;
+    private bool _preparedDispatchConfirmed;
+    private bool _dispatchingPreparedFiling;
     private string? _statusCheckError;
     private int _activePanelIndex;
     private string? _workspaceKey;
@@ -540,6 +569,8 @@ else
         _filingContinuationLoading = false;
         _checkingFilingStatus = false;
         _simulatingAcceptance = false;
+        _preparedDispatchConfirmed = false;
+        _dispatchingPreparedFiling = false;
         _statusCheckError = null;
         if (Workspace is null || !Workspace.CompaniesHouse.IsEligible) return;
 
@@ -722,6 +753,41 @@ else
         finally
         {
             _checkingFilingStatus = false;
+        }
+    }
+
+    private async Task DispatchPreparedFiling()
+    {
+        if (_existingFiling is not { State: CompaniesHouseConversationState.Prepared }
+            || !_preparedDispatchConfirmed || _dispatchingPreparedFiling)
+            return;
+
+        _dispatchingPreparedFiling = true;
+        _statusCheckError = null;
+        try
+        {
+            await using var scope = ServiceScopeFactory.CreateAsyncScope();
+            var dispatch = scope.ServiceProvider.GetRequiredService<ICompaniesHouseSubmissionDispatchService>();
+            var continuation = scope.ServiceProvider
+                .GetRequiredService<ICompaniesHouseFilingContinuationService>();
+            var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            await dispatch.DispatchAsync(principal, _existingFiling.ConversationReference);
+            _existingFiling = await continuation.FindAsync(principal,
+                Workspace!.CompaniesHouse.FilingInputs.PeriodStart,
+                Workspace.CompaniesHouse.FilingInputs.PeriodEnd);
+            _preparedDispatchConfirmed = false;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(exception,
+                "Prepared Companies House filing could not be dispatched for conversation {ConversationReference}.",
+                _existingFiling.ConversationReference);
+            _statusCheckError = exception.Message;
+        }
+        finally
+        {
+            _dispatchingPreparedFiling = false;
         }
     }
 

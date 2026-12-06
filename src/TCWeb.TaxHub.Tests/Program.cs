@@ -735,6 +735,8 @@ Assert(new TradeControl.Web.Pages.Tax.Hub.Models.TaxHubCompaniesHouseFilingInput
     "The ordinary first-release filing eligibility answer does not default to confirmed none.");
 var filingInputComponent = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Tax", "Hub",
     "Components", "TaxHubCompaniesHouseFilingInputs.razor"));
+var companiesHousePreparationReviewSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "TaxHub", "CompaniesHouse", "CompaniesHousePreparationReviewService.cs"));
 var accountsWorkflowComponent = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Tax", "Hub",
     "Components", "TaxHubAccountsWorkspace.razor"));
 Assert(accountsWorkflowComponent.Contains("Simulate Acceptance", StringComparison.Ordinal)
@@ -759,12 +761,16 @@ Assert(filingInputComponent.Contains("CompaniesHousePreparationInvalidatedExcept
     "A conclusively invalidated Companies House preparation does not return the UI to a safe re-preparation state.");
 Assert(typeof(ICompaniesHouseWorkflowStore).GetMethod("TryInvalidatePreparationAsync") is not null,
     "The Companies House workflow store cannot durably record a conclusive pre-dispatch invalidation.");
-Assert(typeof(ICompaniesHouseWorkflowStore).GetMethod("GetLatestUnapprovedPreparationAsync") is not null
+Assert(typeof(ICompaniesHouseWorkflowStore).GetMethod("GetLatestResumablePreparationAsync") is not null
        && typeof(ICompaniesHousePreparationReviewService).GetMethods()
            .Any(method => method.Name == "ResumeAsync")
        && typeof(ICompaniesHousePreparationReviewService).GetMethods()
            .Any(method => method.Name == "DiscardAsync"),
-    "An unfinished Companies House preparation cannot be resumed and explicitly discarded after reload.");
+    "A Companies House preparation cannot be resumed after reload or explicitly discarded before approval.");
+Assert(filingInputComponent.Contains("_approval = resumed.Approval", StringComparison.Ordinal)
+       && companiesHousePreparationReviewSource.Contains("GetApprovalForPreparationAsync", StringComparison.Ordinal)
+       && companiesHousePreparationReviewSource.Contains("ToApprovalReview(approval)", StringComparison.Ordinal),
+    "An approved but unsubmitted Companies House preparation cannot resume its one-time dispatch after restart.");
 Assert(filingInputComponent.Contains("Discard prepared draft", StringComparison.Ordinal)
        && filingInputComponent.Contains("Discard draft and release reservation", StringComparison.Ordinal)
        && filingInputComponent.Contains("Available only before approval", StringComparison.Ordinal)
@@ -1497,11 +1503,28 @@ Assert(corporationTaxApprovalService.Contains("CT600-RETURN-APPROVAL-1", StringC
     && businessTaxWorkspaceComponent.Contains("Approval complete — submission is next", StringComparison.Ordinal)
     && businessTaxWorkspaceComponent.Contains("_ when _hasApprovedReturn => \"Approved\"", StringComparison.Ordinal),
     "CT-D5 no longer binds a privileged legal declaration to the exact current retained documents without dispatch.");
+var corporationTaxSubmitStart = corporationTaxTransactionService.IndexOf(
+    "public async Task<CorporationTaxTransactionStatus> SubmitApprovedOnceAsync",
+    StringComparison.Ordinal);
+var corporationTaxCurrentGate = corporationTaxTransactionService.IndexOf(
+    "current.IsCurrent", corporationTaxSubmitStart, StringComparison.Ordinal);
+var corporationTaxConversationLookup = corporationTaxTransactionService.IndexOf(
+    "conversationStore.GetForLogicalSubmissionAsync", corporationTaxSubmitStart,
+    StringComparison.Ordinal);
+var corporationTaxConversationPrepare = corporationTaxTransactionService.IndexOf(
+    "coordinator.PrepareAsync", corporationTaxSubmitStart, StringComparison.Ordinal);
 Assert(corporationTaxTransactionService.Contains("FamilyGateEnabled", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains("CorporationTaxTransactionEngineMode.Disabled", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains("PreparedArtifactStatus.SubmissionReady", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains("approvals.GetAsync", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains("current.IsCurrent", StringComparison.Ordinal)
+    && corporationTaxTransactionService.Contains(
+        "The approved Corporation Tax return is no longer current. Nothing was sent.",
+        StringComparison.Ordinal)
+    && corporationTaxCurrentGate >= corporationTaxSubmitStart
+    && corporationTaxCurrentGate < corporationTaxConversationLookup
+    && corporationTaxConversationLookup < corporationTaxConversationPrepare
+    && corporationTaxSubmissionComponent.Contains("_error = exception.Message", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains(
         "Guid.NewGuid().ToString(\"N\").ToUpperInvariant()", StringComparison.Ordinal)
     && corporationTaxTransactionService.Contains("SubmissionUncertain before the first HTTP byte", StringComparison.Ordinal)
@@ -1729,8 +1752,10 @@ var syntheticBootstrapSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode"
     "Stored Procedures", "proc_DatasetSyntheticMIS_Bootstrap.sql"));
 var optionsSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
     "Tables", "tbOptions.sql"));
-var preDeploymentSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
-    "Script.PreDeployment.sql"));
+var nodeDatabaseProject = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
+    "tcNodeDb4.sqlproj"));
+var postDeploymentSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
+    "Script.PostDeployment.sql"));
 var nodeSettingsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Data", "NodeSettings.cs"));
 var syntheticHorizonSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "Tests",
     "SyntheticDatasetCompletedYearHorizon.sql"));
@@ -1742,7 +1767,9 @@ Assert(syntheticBootstrapSql.Contains("@ReserveAccount = ra.AccountName", String
 Assert(!optionsSql.Contains("IsInitialised", StringComparison.Ordinal)
     && nodeSettingsSource.Contains("public bool IsCommissioned", StringComparison.Ordinal)
     && nodeSettingsSource.Contains("options.CategoryVersionId equals version.VersionId", StringComparison.Ordinal)
-    && preDeploymentSql.Contains("DROP PROCEDURE IF EXISTS App.proc_Initialised", StringComparison.Ordinal)
+    && !nodeDatabaseProject.Contains("<PreDeploy", StringComparison.Ordinal)
+    && !postDeploymentSql.Contains("proc_Initialised", StringComparison.Ordinal)
+    && !postDeploymentSql.Contains("proc_DatasetSyntheticMIS_Bootstrap", StringComparison.Ordinal)
     && syntheticHorizonSql.Contains("active commissioned Category Tree", StringComparison.Ordinal)
     && commissioningReadinessSql.Contains("classified as commissioned", StringComparison.Ordinal)
     && commissioningReadinessSql.Contains("was not classified as commissioned", StringComparison.Ordinal)
@@ -2619,6 +2646,10 @@ Assert(accountsWorkspaceView.Contains("File Your Accounts", StringComparison.Ord
     && accountsWorkspaceView.Contains("EXISTING FILING — DO NOT RESUBMIT", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("Continue the existing Companies House filing", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("continuation.FindAsync", StringComparison.Ordinal)
+    && accountsWorkspaceView.Contains("Continue this prepared official-test submission", StringComparison.Ordinal)
+    && accountsWorkspaceView.Contains("Send existing submission once", StringComparison.Ordinal)
+    && accountsWorkspaceView.Contains("dispatch.DispatchAsync(principal, _existingFiling.ConversationReference)", StringComparison.Ordinal)
+    && !accountsWorkspaceView.Contains("StageApprovedAsync(principal, _existingFiling", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("Check Companies House status", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("status.CheckAsync", StringComparison.Ordinal)
     && yearEndReviewView.Contains("subject-balances/v1", StringComparison.Ordinal)
@@ -3195,7 +3226,7 @@ file sealed class StubCompaniesHouseWorkflowStore(
             tenantReference == preparation.TenantReference && reference == preparation.Reference
                 ? preparation : null);
 
-    public Task<CompaniesHousePreparationRecord?> GetLatestUnapprovedPreparationAsync(
+    public Task<CompaniesHousePreparationRecord?> GetLatestResumablePreparationAsync(
         string tenantReference, string principalReference, DateOnly periodEnd,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<CompaniesHousePreparationRecord?>(

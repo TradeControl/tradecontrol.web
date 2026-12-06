@@ -196,7 +196,8 @@ internal sealed class CorporationTaxTransactionEngineService(
         if (current is null || !current.IsCurrent
             || current.Preparation.Reference != preparation.Reference)
             throw new InvalidOperationException(
-                "The approved Corporation Tax return is no longer current and cannot be submitted.");
+                "The approved Corporation Tax return is no longer current. Nothing was sent. " +
+                "Return to File Return, prepare the current figures and approve the new return before submitting.");
         var period = preparation.Periods.SingleOrDefault(value =>
                 value.LogicalFilingIdentity == logicalFilingIdentity)
             ?? throw new InvalidOperationException(

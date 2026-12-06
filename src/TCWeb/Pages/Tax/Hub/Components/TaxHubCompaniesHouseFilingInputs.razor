@@ -506,6 +506,7 @@ else if (_draft is not null && _editContext is not null)
             _revisionNonCompliance = resumed.Input.Revision?.NonComplianceStatement ?? string.Empty;
             _revisionSignificantAmendments = resumed.Input.Revision?.SignificantAmendmentsStatement ?? string.Empty;
             _prepared = resumed.Preparation;
+            _approval = resumed.Approval;
             _reviewed = true;
         }
         catch (Exception exception) when (exception is InvalidOperationException

@@ -65,7 +65,7 @@ internal sealed class AzureCompaniesHousePersistence(
         string reference, CancellationToken cancellationToken = default) => ReadPayloadAsync<CompaniesHousePreparationRecord>(
         "Tax.CompaniesHousePreparation", tenantReference, reference, cancellationToken);
 
-    public async Task<CompaniesHousePreparationRecord?> GetLatestUnapprovedPreparationAsync(
+    public async Task<CompaniesHousePreparationRecord?> GetLatestResumablePreparationAsync(
         string tenantReference, string principalReference, DateOnly periodEnd,
         CancellationToken cancellationToken = default)
     {
@@ -77,13 +77,6 @@ internal sealed class AzureCompaniesHousePersistence(
                AND preparation.PeriodEnd = @periodEnd
                AND JSON_VALUE(preparation.PayloadJson, '$.principalReference') = @principal
                AND JSON_VALUE(preparation.PayloadJson, '$.invalidatedAtUtc') IS NULL
-               AND NOT EXISTS
-               (
-                   SELECT 1
-                     FROM Tax.CompaniesHouseApproval AS approval
-                    WHERE approval.TenantReference = preparation.TenantReference
-                      AND approval.PreparationReference = preparation.Reference
-               )
              ORDER BY preparation.CreatedAtUtc DESC;
             """, connection);
         Add(command, "tenant", Guid.Parse(tenantReference));

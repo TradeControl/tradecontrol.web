@@ -73,7 +73,8 @@ public sealed record CompaniesHouseRevisionComparison(
 
 public sealed record CompaniesHouseResumablePreparation(
     CompaniesHousePreparedReview Preparation,
-    CompaniesHousePreparationInput Input);
+    CompaniesHousePreparationInput Input,
+    CompaniesHouseApprovalReview? Approval);
 
 public sealed record CompaniesHouseReviewDocument(string MediaType, byte[] Bytes, string Sha256);
 public sealed record CompaniesHouseOfficialTestSubmittedDocument(byte[] Bytes, string Sha256,
@@ -461,7 +462,7 @@ internal sealed class CompaniesHousePreparationReviewService(
         CancellationToken cancellationToken = default)
     {
         var identity = await identityAccessor.GetRequiredAsync(principal, cancellationToken);
-        var preparation = await workflowStore.GetLatestUnapprovedPreparationAsync(
+        var preparation = await workflowStore.GetLatestResumablePreparationAsync(
             identity.TenantReference, identity.ReportingSubjectReference, periodEnd,
             cancellationToken);
         if (preparation is null)
@@ -489,7 +490,10 @@ internal sealed class CompaniesHousePreparationReviewService(
             throw new InvalidOperationException(
                 "The retained Companies House draft does not match its accounting period.");
 
-        return new(ToPreparedReview(preparation), input);
+        var approval = await workflowStore.GetApprovalForPreparationAsync(
+            identity.TenantReference, preparation.Reference, cancellationToken);
+        return new(ToPreparedReview(preparation), input,
+            approval is null ? null : ToApprovalReview(approval));
     }
 
     public async Task DiscardAsync(string preparationReference,

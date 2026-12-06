@@ -247,7 +247,7 @@ internal interface ICompaniesHouseWorkflowStore
         CancellationToken cancellationToken = default);
     Task<CompaniesHousePreparationRecord?> GetPreparationAsync(string tenantReference, string reference,
         CancellationToken cancellationToken = default);
-    Task<CompaniesHousePreparationRecord?> GetLatestUnapprovedPreparationAsync(
+    Task<CompaniesHousePreparationRecord?> GetLatestResumablePreparationAsync(
         string tenantReference, string principalReference, DateOnly periodEnd,
         CancellationToken cancellationToken = default);
     Task AddApprovalAsync(CompaniesHouseApprovalRecord approval,
