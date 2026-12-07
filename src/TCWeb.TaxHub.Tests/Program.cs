@@ -2993,6 +2993,19 @@ Assert(lostAcknowledgement && (await recovery.Content.ReadAsStringAsync()).Conta
         "FAKE0000000000000000000000000005", StringComparison.Ordinal),
     "The development authority did not retain a lost acknowledgement for DATA_REQUEST recovery.");
 
+var restartedFakeAuthorityState = new CorporationTaxFakeAuthorityState();
+restartedFakeAuthorityState.RestoreLostAcknowledgement(
+    "FAKE0000000000000000000000000005");
+using var restartedFakeAuthorityClient = new HttpClient(
+    new CorporationTaxFakeAuthorityHandler(restartedFakeAuthorityState));
+var restartRecovery = await restartedFakeAuthorityClient.PostAsync(fakeEndpoint,
+    new StringContent("""
+        <?xml version="1.0" encoding="utf-8"?><GovTalkMessage xmlns="http://www.govtalk.gov.uk/CM/envelope"><EnvelopeVersion>2.0</EnvelopeVersion><Header><MessageDetails><Class>HMRC-CT-CT600</Class><Qualifier>request</Qualifier><Function>list</Function></MessageDetails><SenderDetails /></Header><GovTalkDetails/><Body/></GovTalkMessage>
+        """, Encoding.UTF8, "application/xml"));
+Assert((await restartRecovery.Content.ReadAsStringAsync()).Contains(
+        "FAKE0000000000000000000000000005", StringComparison.Ordinal),
+    "The development authority could not restore a retained lost acknowledgement after restart without resubmission.");
+
 var deleteAck = await fakeAuthorityClient.PostAsync(fakeEndpoint,
     new StringContent(FakeSubmit("FAKE0000000000000000000000000006",
         CorporationTaxFakeAuthorityScenarios.DeleteFailsOnce), Encoding.UTF8, "application/xml"));

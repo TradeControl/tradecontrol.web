@@ -118,6 +118,7 @@ internal sealed class CorporationTaxTransactionEngineService(
     ICompaniesHouseProtectedContentStore protectedContent,
     ITransactionEngineConversationStore conversationStore,
     ISubmissionContentStore transactionContent,
+    CorporationTaxFakeAuthorityState fakeAuthorityState,
     IHttpClientFactory httpClientFactory,
     IOptions<CorporationTaxTransactionEngineOptions> options,
     TimeProvider timeProvider) : ICorporationTaxTransactionEngineService
@@ -261,6 +262,8 @@ internal sealed class CorporationTaxTransactionEngineService(
         var serviceRoot = await ReadAsync(owner.TenantReference, period.ServiceRoot,
             cancellationToken);
         var identity = Identity(credentials, serviceRoot);
+        if (_options.IsDevelopmentFake)
+            fakeAuthorityState.RestoreLostAcknowledgement(record.TransactionId);
         return Safe(await Exchanges().RecoverOnceAsync(owner.TenantReference,
             owner.ReportingSubjectReference, record.ConversationReference, identity,
             cancellationToken));

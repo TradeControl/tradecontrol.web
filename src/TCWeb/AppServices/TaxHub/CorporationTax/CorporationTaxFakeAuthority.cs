@@ -36,6 +36,15 @@ internal sealed class CorporationTaxFakeAuthorityState
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..32], scenario))
         .CorrelationId;
 
+    /// <summary>
+    /// Recreates the fake authority's retained side of a deliberately uncertain
+    /// development exchange after the web process has restarted. The product
+    /// conversation remains the source of the durable transaction ID; this does
+    /// not create or resend a submission.
+    /// </summary>
+    internal string RestoreLostAcknowledgement(string transactionId) =>
+        Accept(transactionId, CorporationTaxFakeAuthorityScenario.LostAcknowledgement);
+
     internal IReadOnlyList<KeyValuePair<string, string>> Transactions() =>
         _transactions.OrderByDescending(value => value.Key).Take(100)
             .Select(value => new KeyValuePair<string, string>(value.Key,

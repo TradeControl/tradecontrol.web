@@ -3,9 +3,10 @@
 This folder contains the public, non-secret evidence package being assembled for Trade Control's
 HMRC Corporation Tax software-recognition application.
 
-> **Application status — 27 November 2026:** preparation is in progress. Trade Control has not yet
-> submitted a recognition application, HMRC has not assigned recognition scenarios, and Corporation
-> Tax production filing remains disabled.
+> **Application status — 7 December 2026:** the completed CT-E product evidence matrix has been
+> accepted by the owner and frozen in the reviewed application checkpoint. Explicit authority to
+> contact HMRC remains outstanding. Trade Control has not yet submitted a recognition application, HMRC has not
+> assigned recognition scenarios, and Corporation Tax production filing remains disabled.
 
 The proposed initial recognition scope is deliberately narrow:
 
@@ -22,8 +23,8 @@ Specialist regimes and unsupported supplementary pages fail closed and are not r
 - [Recognition evidence dossier](corporation-tax-recognition-evidence.md) — proposed scope, completed
   validation, product-journey evidence, open gates and the evidence expected for assigned HMRC
   scenarios.
-- [CT-E product test matrix](ct-e-product-test-matrix.md) — the living scenario-by-scenario record of
-  completed evidence, partial coverage, remaining execution and owner acceptance.
+- [CT-E product test matrix](ct-e-product-test-matrix.md) — the accepted scenario-by-scenario record
+  of completed product, recovery, accessibility and isolation evidence.
 - [Recognition roadmap](../ct-recognition-roadmap.md) — governing implementation and application
   sequence.
 - [Company Corporation Tax User Guide](https://tradecontrol.github.io/tax/tax-hub-business-tax-company/)

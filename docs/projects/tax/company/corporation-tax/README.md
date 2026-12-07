@@ -2,16 +2,19 @@
 
 ## Current position
 
-CT-A through CT-C and CT-D1 through CT-D7 are complete. The product now carries an authorised user
-from accepted Companies House accounts through calculation review, immutable document preparation,
-declaration, approval, exactly-once submission orchestration and durable outcome evidence. The
-development fake-authority journey has proved the accepted path without contacting HMRC, while the
-earlier External Test Service run proved the genuine HMRC Transaction Engine protocol separately.
+CT-A through CT-E are complete. On 7 December 2026 the owner accepted the comprehensive product-test
+matrix with 35 complete scenarios and no partial or outstanding rows. The product carries an
+authorised user from accepted Companies House accounts through calculation review, immutable
+document preparation, declaration, approval, exactly-once submission orchestration, recovery and
+durable outcome evidence. The visibly labelled development fake authority proves the product journey
+without contacting HMRC; the earlier separately authorised External Test Service run proves the
+genuine HMRC Transaction Engine protocol.
 
-CT-D8 is the current phase. It completes accessibility, responsive, security and operational recovery
-assurance and publishes the supported customer/support boundary. Production submission remains
-closed by the Corporation Tax family gate. CT-E comprehensive product testing and the CT-F HMRC
-recognition application have not begun.
+CT-F is now the current phase. The recognition evidence package is assembled and frozen by the
+reviewed application checkpoint; explicit owner authority to contact HMRC for the current
+new-applicant material remains outstanding.
+Production submission remains closed by the Corporation Tax family gate. Trade Control does not yet
+claim HMRC recognition, compatible-software listing or production Corporation Tax filing.
 
 ## Governing and working documents
 

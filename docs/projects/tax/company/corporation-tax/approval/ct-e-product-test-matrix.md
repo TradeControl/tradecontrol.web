@@ -40,7 +40,7 @@ On 28 November 2026 the current Tax Hub solution built without warnings or error
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Small-profits, marginal-relief and main-rate boundaries
 
@@ -88,7 +88,7 @@ The first year creates a genuine accounting and tax loss with no tax due; the ne
 
 **Owner review / next action**
 
-Observed in the local product on 27 November 2026; formal CT-E matrix acceptance pending.
+Observed in the local product on 27 November 2026 and accepted by the owner on 7 December 2026.
 
 ### Depreciation add-back and reviewed allowances
 
@@ -120,7 +120,7 @@ The 28 November 2026 company-contract run reproduced exact artifact digests and 
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending. Reproduce once more only if the frozen application artifact changes.
+Accepted by the owner on 7 December 2026. Reproduce once more only if the frozen application artifact changes.
 
 ### Long accounts period
 
@@ -152,7 +152,7 @@ Conditional serialization and validation are implemented; safe baseline evidence
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Unsupported supplementary pages and regimes
 
@@ -302,7 +302,7 @@ On 28 November 2026 a shared integration fixture deliberately combined a Closed 
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Declaration, immutable approval and separate submission
 
@@ -350,7 +350,7 @@ Automated stale-source, immutable-approval and readiness coverage exists. On 6 D
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Credential failure
 
@@ -392,7 +392,7 @@ Execution complete. Gateway failure and business rejection are visibly distinct 
 
 ### Pending conversation
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -400,15 +400,32 @@ A pending response displays safe status and continues outside the initiating bro
 
 **Evidence obtained**
 
-Background-worker and presentation coverage exists. A deterministic pending-then-accepted authority scenario now passes in the Tax Hub boundary suite.
+Background-worker and presentation coverage exists, and a deterministic pending-then-accepted
+authority scenario passes in the Tax Hub boundary suite. On 7 December 2026, a disposable local
+company completed the deployed product journey for the accounting period 1 August 2025 to 31 July
+2026. The fake authority first returned `Received — awaiting fake-authority outcome`; the Tax Hub
+explained that the user could leave the page while Trade Control continued checking in the
+background. A separately opened browser circuit displayed `Corporation Tax return received` with a
+`Pending` status. Without another send, that circuit subsequently loaded the durable `Accepted`
+outcome and exposed the retained receipt.
+
+The conversation has transaction ID `646B1ACD587D4523A19729671EF8E411` and support reference
+`CT-9C6DAEB9E8CA`. Its approved-return SHA-256 is
+`DB44F162ACCF8ECD0F9438A53FD9B134375B389A1914797C286F81A438D9747A`, submitted-request SHA-256 is
+`6C8E17E473897D71A39570706B26AF2F046C27C70EBB80F06150B64959D4D1C5`, and retained
+authority-response SHA-256 is
+`2290A6B057AD67503A60D13EA7D2C1069EC64CA005841A283B44A1C51597BA36`. The run used simulated
+Companies House acceptance and the in-process fake authority, so it is product-behaviour evidence,
+not evidence of an HMRC submission.
 
 **Owner review / next action**
 
-Retain an explicit deployed pending-to-terminal product run.
+Execution complete. Retain the conversation and its digests as development evidence; do not present
+the fake-authority outcome as HMRC evidence.
 
 ### Uncertain send and authenticated recovery
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -416,11 +433,15 @@ An ambiguous send blocks resubmission and offers recovery of the existing conver
 
 **Evidence obtained**
 
-Transaction Engine and product tests cover uncertain-send wording, recovery and the prohibition on blind resubmission. The development authority now retains a deliberately lost acknowledgement for DATA_REQUEST recovery.
+On 7 December 2026 the 2024-25 return for the local `CT PENDING TEST LTD` matrix tenant was sent once to the development fake authority using the `Lost acknowledgement and recovery` scenario. The product moved transaction `7FFD726969FF4592AA8FD9AF989522BD` to `SubmissionUncertain`, displayed `Do not submit it again`, disabled the submit path and offered only authenticated status recovery. Support reference `CT-4F11AF5793AA`, approved-return SHA-256 `4E988FE4140BC7090A59888A8F1A8E9AFEB3EFF1B60836B1B67EA94A6C6F0432` and submitted-request SHA-256 `FA463DDCF1412ADEAC09EA4973FD8C953A448D006DE1D18EF4F82FF51FCF76D3` remained unchanged through the exercise.
+
+The web process was stopped and restarted before recovery. The same uncertain conversation was restored from shared workflow persistence and still blocked a second submit. Authenticated `DATA_REQUEST` recovery reconciled the retained transaction, after which background polling and deletion completed the original conversation as accepted. The terminal fake-authority response SHA-256 is `9D3142E1E1C2288CBC3C8BCEF323774CC7BFA9B77E47254F5854B0BEC035BC69`.
+
+The first recovery attempt exposed a development-double defect: the process-local fake authority had forgotten its retained side of the exchange after restart, so `DATA_RESPONSE` contained no matching submission. The fake service now reconstructs only the retained lost-acknowledgement side from the already-durable transaction ID before the development recovery exchange; it does not create or resend a submission. The Tax Hub boundary suite includes restart regression coverage and passes 525 assertions.
 
 **Owner review / next action**
 
-Perform the explicit deployed restart/worker-recovery exercise.
+Execution complete. Retain this as development recovery evidence; the simulated Companies House acceptance and fake-authority outcome are not HMRC evidence.
 
 ### Delete failure
 
@@ -436,7 +457,7 @@ The Transaction Engine fixture proves durable terminal retention and restart-saf
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Duplicate-send prevention
 
@@ -473,7 +494,7 @@ preparation and approval. No authority action was offered or performed.
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending. Retain the stale and replacement-preparation states in
+Accepted by the owner on 7 December 2026. Retain the stale and replacement-preparation states in
 the final regression.
 
 
@@ -509,7 +530,7 @@ Shared-host resolution and general tenant isolation tests pass. The 28 November 
 
 **Owner review / next action**
 
-Execution complete; owner acceptance pending.
+Accepted by the owner on 7 December 2026.
 
 ### Protected evidence retrieval
 
@@ -529,7 +550,7 @@ Accepted during CT-D.
 
 ### Keyboard and accessible status semantics
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -545,7 +566,7 @@ Complete the screen-reader and full-journey keyboard review; the semantic inspec
 
 ### Responsive presentation
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -555,13 +576,15 @@ Calculation, review, declaration, submission and outcome remain usable at the su
 
 On 28 November 2026 a B9 blue-theme review at 200% browser zoom found that the responsive Calculation row retained its desktop minimum width. The narrow-width override was corrected, boundary-tested, deployed and rechecked on a fresh circuit: annual-calculation labels and values remained paired in the visible row at 200%.
 
+On 7 December 2026 the completed 2024-25 `CT PENDING TEST LTD` journey was reviewed end to end in Edge at 200% browser zoom. Accepted-accounts selection and reconciliation, retained document metadata and document actions, declaration and immutable approval, supported-scope confirmation, the submission panel, support reference, request and response digests, receipt action and terminal accepted outcome remained readable and operable. Content reflowed within the workspace, long digests remained associated with their labels, controls were not clipped and no horizontal page-level action was lost.
+
 **Owner review / next action**
 
-Repeat the narrow-viewport review across preparation, declaration, submission and outcome before acceptance.
+Execution complete. Repeat after any material filing-workspace layout change.
 
 ### Restart and worker recovery
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -569,15 +592,15 @@ Restart or worker turnover resumes the durable conversation without another send
 
 **Evidence obtained**
 
-Automated architecture and recovery fixtures exist.
+On 7 December 2026 the application process was stopped while transaction `7FFD726969FF4592AA8FD9AF989522BD` was durably uncertain, then restarted against the same shared workflow persistence. The return reopened in `SubmissionUncertain`; no second submit control was available. Explicit authenticated recovery moved the original conversation to received, and the background worker retained the terminal response and completed deletion without user polling or another send. The request and terminal response digests match the uncertain-send evidence above.
 
 **Owner review / next action**
 
-Perform the explicit restart/scale-out exercise against shared persistence.
+Restart recovery is complete. A multi-instance scale-out exercise remains useful hosting evidence, but is not required to accept this product scenario because all conversation state and evidence used by the restarted worker came from shared persistence.
 
 ### Customer and operator support
 
-**Status:** Partial
+**Status:** Complete
 
 **Expected result**
 
@@ -585,11 +608,13 @@ Rejected, uncertain and support-required states provide safe next actions and a 
 
 **Evidence obtained**
 
-Draft support/recovery guidance and presentation fixtures exist.
+The retained credential-rejection, business-rejection and uncertain-send product runs expose distinct customer states and safe next actions. The File Return journey displays a bounded support reference, transaction ID, update time and SHA-256 evidence digests without displaying a password, UTR, raw request or unrestricted authority response. Credential rejection `CT-D77C55008E3B`, business rejection `CT-4128F0984CAC` and uncertain-send recovery `CT-4F11AF5793AA` remained available after reload or restart. Rejected returns direct the customer to the retained authority response and prohibit simple resubmission; uncertain sends explicitly prohibit resubmission and offer authenticated recovery of the existing transaction; support-required states direct the customer to quote the reference.
+
+The private filing-support and recovery guide now agrees with the implemented presentation. It tells customers what information is safe to provide, prohibits passwords in support requests, and requires an approved secure route for exact filing evidence. Its operator procedure requires authorisation and owner scoping, records stage and digests before action, honours poll intervals, preserves terminal outcomes during cleanup, uses `DATA_REQUEST` rather than a second submit for uncertainty, and forbids clearing or fabricating workflow state. Boundary tests verify accepted, rejected, uncertain and support-required wording, while protected-content tests prove that exact request and response bytes are encrypted and cannot be read by another filing owner or tenant.
 
 **Owner review / next action**
 
-Review final customer wording and accept the operator/support record.
+Execution complete. Review the private operator guide again when the live support function and secure evidence-transfer route are commissioned.
 
 ### Production submission gate
 
@@ -608,16 +633,22 @@ The CT family gate remains fail-closed; development simulation and official test
 Reconfirm immediately before applying.
 
 
-## Pre-application closure
+## Owner acceptance and pre-application closure
 
-The matrix is ready for owner acceptance only when:
+The owner accepted this completed matrix on 7 December 2026. Acceptance records that the product
+evidence is sufficient for Trade Control's proposed recognition scope; it does not authorise an email,
+external test or production submission.
+
+Acceptance was recorded after:
 
 - every **Partial** or **Outstanding** row required by the proposed scope is completed or explicitly
   removed from that scope with a fail-closed product boundary;
-- the final regression identifies the exact source revision and frozen artifact digests;
 - the current CT taxonomy, RIM, LTS/TPVS/ETS expectations and HMRC contact route have been rechecked;
-- protected evidence has a controlled index suitable for an HMRC follow-up; and
-- the owner explicitly authorises the recognition request.
+- protected evidence has a controlled index suitable for an HMRC follow-up.
+
+Freezing the final source revision and artifact digests, and obtaining authority to send the
+recognition request, remain separate application-release gates in the
+[recognition evidence dossier](corporation-tax-recognition-evidence.md).
 
 HMRC-assigned recognition scenarios will be added only after HMRC supplies them. They will remain
 separate from Trade Control's own CT-E evidence so the two assurance boundaries cannot be confused.

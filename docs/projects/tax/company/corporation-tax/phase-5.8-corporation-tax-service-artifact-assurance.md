@@ -26,7 +26,7 @@ Receipt resolved the external acquisition blocker but did not itself promote any
 
 ## Authoritative release selection
 
-- CT600 V3 (2026) RIM 1.994 remains the selected RIM. HMRC identifies it as currently implemented in LTS, TPVS and live. RIM 1.995 is a 2027 release and is still awaiting implementation.
+- CT600 V3 (2026) RIM 1.994 remains the selected RIM. HMRC identifies it as currently implemented in LTS, TPVS and live. RIM 1.995 is the published 2027 successor; HMRC's 3 December 2026 developer notice postponed its LTS and TPVS implementation to the week commencing 11 January 2027.
 - Corporation Tax computational 2025 is the required computation taxonomy for the target period. HMRC lists it as accepted but does not expose a release link or public package.
 - FRC 2026 taxonomy suite 1.0.0 is accepted for the target period and its official package is available.
 - LTS 8.3 is the current downloadable Local Test Service. Its current CT update entry is RIM 1.994.

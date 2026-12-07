@@ -9,7 +9,7 @@ roadmap uses it for the programme goal sometimes described as accreditation.
 Recognition is not the same as enabling production filing. Test-service execution, recognition,
 listing and production activation retain separate evidence and human gates.
 
-## Current position — 26 November 2026
+## Current position — 7 December 2026
 
 | Layer | Position | Remaining gate |
 |---|---|---|
@@ -19,8 +19,8 @@ listing and production activation retain separate evidence and human gates.
 | Phase 5.9 Transaction Engine | Complete and reviewed for offline protocol fixtures, IRmark and durable conversation semantics. | Confirm current ETS class, credentials, endpoints and receipt behaviour immediately before the external test. |
 | Phase 5.10 local ETS boundary | CT-B and CT-C are accepted. The Development-only, authenticated diagnostic completed an identity-corrected ETS conversation with a genuine HMRC `BusinessResponse`, retained IRmark receipt, zero returned errors and acknowledged delete. Production remains disabled. | Preserve this as official-test evidence distinct from the product simulation and production journey. |
 | Multi-tenant hosting | The shared production-shaped environment prerequisite is complete. | Exercise CT through the same tenant, identity, protected-content and operational boundaries rather than treating the WebHarness as the commercial product. |
-| TCWeb CT product journey | CT-D1 through CT-D7 are complete. The product provides calculation review, immutable preparation, declaration, approval, exactly-once orchestration, background progression, durable outcomes, receipt retrieval and dashboard readback. | Complete CT-D8 accessibility, responsive, recovery and support assurance before opening CT-E. |
-| HMRC recognition | Not applied for and not claimed. | Complete own/ETS testing and the mature product journey, then request and execute HMRC's current new-applicant scenarios. |
+| TCWeb CT product journey | CT-D1 through CT-D8 and CT-E are complete. The accepted matrix records 35 complete product, recovery, accessibility, security and isolation scenarios with no partial or outstanding rows. | Preserve the accepted scope and fail-closed production boundary while the application proceeds. |
+| HMRC recognition | CT-F is current. The evidence package and own-product testing are complete, owner-accepted and frozen in the reviewed application checkpoint; recognition has not been requested or claimed. | Obtain explicit authority to contact HMRC, then request and execute HMRC's current new-applicant scenarios. |
 
 The earlier pause for the multi-tenant environment is cleared. Corporation Tax may resume locally.
 No external ETS request or production submission is authorised by this document.
@@ -54,12 +54,12 @@ CT600 population, package preparation and the immutable Objective 4 hand-off. It
 passed on 21 September 2026. Phase 5.8 subsequently replaced its missing-taxonomy deferral with the
 authoritative CT2025 package and genuine validation evidence.
 
-### Work Plan 5, Phase 5.10 — current technical phase
+### Work Plan 5, Phase 5.10 — completed technical foundation
 
-Phase 5.10 is the immediate execution phase. It combines the approved Objective 3 artifact with the
-Phase 5.9 Transaction Engine conversation and proves the credentialled HMRC External Test Service
-journey. It is necessary but not sufficient for recognition because the current operation is a
-development WebHarness preflight, not the mature multi-tenant CT product journey.
+Phase 5.10 combined the approved Objective 3 artifact with the Phase 5.9 Transaction Engine
+conversation and proved the credentialled HMRC External Test Service journey. The later CT-D and
+CT-E work then proved the mature multi-tenant product journey and its operational boundaries.
+Phase 5.10 remains authoritative official-test evidence, but it is no longer the execution queue.
 
 ## Supported recognition scope to freeze
 
@@ -79,8 +79,9 @@ Do not claim specialist supplementary pages, charities, insurance, tonnage tax, 
 R&D schedules or other regimes merely because the generated RIM contains their wire types.
 
 HMRC currently identifies CT600 V3 (2026) RIM 1.994 as implemented in LTS, TPVS and live. RIM 1.995
-is the published 2027 successor but is awaiting implementation. Re-check this immediately before
-each formal ETS or recognition run; do not migrate while the target service does not implement it.
+is the published 2027 successor. HMRC's 3 December 2026 developer notice postponed its LTS and TPVS
+deployment to the week commencing 11 January 2027. Re-check this immediately before each formal ETS
+or recognition run; do not migrate while the target service does not implement it.
 
 ## Test-environment evidence boundary
 
@@ -620,9 +621,22 @@ residual Corporation Tax charge. The scenario also asserts agreement with the ac
 calculation and the penny-rounded Equity Bridge. Product walkthrough and acceptance remain part of
 CT-E; this implementation result does not by itself complete the phase.
 
+**Completion update — 7 December 2026:** the owner accepted the completed
+[CT-E product test matrix](approval/ct-e-product-test-matrix.md). All 35 scenarios are complete with
+no partial or outstanding rows. The accepted evidence includes supported calculations and filing
+profiles, long-period/two-return behaviour, conditional CT600A, validation and credential failures,
+business rejection, uncertain-send recovery across process restart, duplicate-send prevention,
+source drift, cross-tenant denial, responsive/accessibility review and protected evidence retrieval.
+This acceptance does not authorise HMRC contact or production submission.
+
 ### CT-F — HMRC recognition application
 
-When CT-A through CT-E are complete:
+**Current stage — 7 December 2026:** CT-A through CT-E are complete and owner-accepted. The public
+recognition dossier is assembled and frozen in the reviewed application checkpoint, the current
+RIM/taxonomy/test-service position has been rechecked, and the HMRC contact route is confirmed. The
+remaining release gate is explicit owner authority to send the request.
+
+With CT-A through CT-E complete:
 
 The public, non-secret application material is assembled under the
 [Corporation Tax recognition evidence folder](approval/README.md). Exact credentialed evidence and
@@ -651,6 +665,9 @@ Do not apply until all are true:
 - no test relies on an unavailable or reserved environment;
 - RIM/taxonomy/test-service selection has been rechecked; and
 - the owner explicitly authorises the application and each externally consequential test action.
+
+The first seven conditions are evidenced by the accepted CT-E matrix and recognition dossier. The
+final authority to send remains deliberately outstanding.
 
 ## Current verification baseline
 

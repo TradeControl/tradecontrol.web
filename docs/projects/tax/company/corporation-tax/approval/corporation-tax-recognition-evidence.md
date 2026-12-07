@@ -2,9 +2,11 @@
 
 ## Status and purpose
 
-**Preparation status — 27 November 2026:** pre-application evidence assembly. This dossier does not
-claim HMRC recognition, compatible-software listing, production credentials or a production filing.
-The Corporation Tax production family gate remains closed.
+**Preparation status — 7 December 2026:** the completed CT-E product evidence matrix has been
+accepted by the owner and frozen in the reviewed application checkpoint. Explicit authority to
+contact HMRC remains outstanding. This dossier does not claim HMRC recognition, compatible-software
+listing, production credentials or a production filing. The Corporation Tax production family gate
+remains closed.
 
 This document provides a public index to the evidence supporting Trade Control's intended HMRC
 Corporation Tax software-recognition application. Exact credentialed requests, responses, tax
@@ -60,7 +62,7 @@ The current validated artifact baseline is:
 | --- | --- |
 | Corporation Tax computation | Corporation Tax computational 2025, official HMRC package version 1.0.0. |
 | Accounts | FRC 2026 taxonomy suite 1.0.0 for the supported period/profile. |
-| CT600 | RIM 1.994, subject to a fresh target-service check before every formal run. |
+| CT600 | RIM 1.994. HMRC still identifies it as implemented in LTS, TPVS and live; the published V1.995 successor is delayed in both test services until the week commencing 11 January 2027. Recheck before every formal run. |
 | Package | Full accounts, computation and CT600 service document retained as one immutable approved preparation. |
 
 The authoritative packages and exact retained-company documents remain protected. Public provenance,
@@ -113,9 +115,9 @@ Before the owner sends a recognition request, record explicit acceptance of each
 - [x] One genuine ETS conversation proves the Transaction Engine protocol and receipt lifecycle.
 - [x] The multi-tenant product journey provides review, immutable approval, exactly-once orchestration and durable outcomes.
 - [x] The public Company Corporation Tax User Guide is published as **Application Pending**.
-- [ ] Complete and accept the CT-E evidence matrix, including negative, recovery, accessibility and isolation cases required for the application scope.
-- [ ] Recheck the RIM, taxonomy and HMRC test-service versions immediately before the formal request.
-- [ ] Confirm the current HMRC recognition contact route and the evidence HMRC wants with the initial request.
+- [x] Complete and accept the CT-E evidence matrix, including negative, recovery, accessibility and isolation cases required for the application scope. Owner acceptance recorded on 7 December 2026.
+- [x] Recheck the RIM, taxonomy and HMRC test-service versions immediately before the formal request. Checked on 7 December 2026: V1.994 remains implemented; HMRC's 3 December notice delays V1.995 LTS and TPVS implementation until the week commencing 11 January 2027.
+- [x] Confirm the current HMRC recognition contact route and the evidence HMRC wants with the initial request. HMRC directs a new applicant to its Software Developers Support Team with the four-digit Vendor ID; the existing correspondence asks Trade Control to confirm readiness before HMRC supplies the current applicant material.
 - [ ] Obtain explicit owner authority to send the application request.
 
 Assigned HMRC recognition scenarios cannot be completed before HMRC supplies them. When received,

@@ -2,6 +2,12 @@
 
 ## Status
 
+**Closeout status — 7 December 2026:** Phase 5.10 is complete and remains the separately classified
+genuine HMRC External Test Service evidence for the recognition package. The later CT-D product
+journey and owner-accepted CT-E matrix are complete; CT-F in the
+[recognition roadmap](ct-recognition-roadmap.md) now governs the programme. Production submission
+remains disabled.
+
 CT-B was accepted by human review on 18 November 2026. CT-C now provides a Development-only,
 authenticated diagnostic over the durable one-exchange Transaction Engine conversation. The first
 separately authorised ETS conversation completed with retained HMRC evidence and a ChRIS 5005 UTR
