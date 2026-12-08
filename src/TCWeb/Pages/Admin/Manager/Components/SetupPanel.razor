@@ -520,10 +520,6 @@
         [Display(Name = "Account No")]
         public string? RAAccountNumber { get; set; }
 
-        [StringLength(50)]
-        [Display(Name = "Dummy Account")]
-        public string DummySubjectName { get; set; } = "ADJUSTMENTS";
-
         [Required]
         [StringLength(10)]
         [Display(Name = "Calendar Code")]
@@ -822,7 +818,7 @@
                 govSubjectName: _editor.Government,
                 bankName: _editor.BankName,
                 bankAddress: _editor.BankAddress,
-                dummyAccount: _editor.DummySubjectName,
+                dummyAccount: string.Empty,
                 currentAccount: _editor.CurrentSubjectName,
                 ca_SortCode: _editor.CASortCode,
                 ca_AccountNumber: _editor.CAAccountNumber,

@@ -261,12 +261,6 @@ namespace TradeControl.Web.Pages.Cash.Manager.Components
                     CashManagerSection.CashAccounts,
                     CashManagerSection.Assets
                 },
-                NodeEnum.CashAccountType.Dummy => new[]
-                {
-                    CashManagerSection.Statement,
-                    CashManagerSection.CashAccounts,
-                    CashManagerSection.Payments
-                },
                 _ => new[]
                 {
                     CashManagerSection.Statement,

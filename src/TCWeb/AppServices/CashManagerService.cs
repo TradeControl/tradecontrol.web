@@ -26,7 +26,8 @@ namespace TradeControl.Web.AppServices
             var nodeContext = scope.ServiceProvider.GetRequiredService<NodeContext>();
 
             var query = nodeContext.Subject_CashAccounts
-                .AsNoTracking();
+                .AsNoTracking()
+                .Where(account => account.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy);
 
             if (!includeClosed)
             {

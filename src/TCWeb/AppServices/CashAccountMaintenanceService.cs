@@ -34,6 +34,7 @@ namespace TradeControl.Web.AppServices
 
             var accountTypes = await nodeContext.Subject_tbAccountTypes
                 .AsNoTracking()
+                .Where(item => item.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy)
                 .OrderBy(item => item.AccountTypeCode)
                 .Select(item => new CashAccountLookupOption(
                     item.AccountType,
@@ -80,19 +81,20 @@ namespace TradeControl.Web.AppServices
                 .Select(item => item.SubjectName)
                 .FirstAsync(cancellationToken);
 
-            var accountTypeCode = await nodeContext.Subject_tbAccountTypes
+            var selectedAccountType = await nodeContext.Subject_tbAccountTypes
                 .AsNoTracking()
-                .Where(item => item.AccountType == preferredAccountType)
-                .Select(item => (short?)item.AccountTypeCode)
-                .FirstOrDefaultAsync(cancellationToken) ?? 0;
+                .Where(item => item.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy
+                    && item.AccountType == preferredAccountType)
+                .Select(item => new { item.AccountType, item.AccountTypeCode })
+                .FirstOrDefaultAsync(cancellationToken);
 
             return new CashAccountEditorModel {
                 IsNew = true,
                 OriginalAccountCode = string.Empty,
                 AccountCode = await cashAccounts.CurrentAccount(),
                 OrganisationName = homeOrganisation ?? string.Empty,
-                AccountType = preferredAccountType ?? nameof(NodeEnum.CashAccountType.Cash),
-                AccountTypeCode = accountTypeCode,
+                AccountType = selectedAccountType?.AccountType ?? nameof(NodeEnum.CashAccountType.Cash),
+                AccountTypeCode = selectedAccountType?.AccountTypeCode ?? (short)NodeEnum.CashAccountType.Cash,
                 CoinTypeCode = (short)await settings.CoinType,
                 LiquidityLevel = 0,
                 OpeningBalance = 0m,
@@ -118,7 +120,10 @@ namespace TradeControl.Web.AppServices
 
             var account = await nodeContext.Set<Subject_vwCashAccount>()
                 .AsNoTracking()
-                .FirstOrDefaultAsync(item => item.AccountCode == accountCode, cancellationToken);
+                .FirstOrDefaultAsync(
+                    item => item.AccountCode == accountCode
+                        && item.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy,
+                    cancellationToken);
 
             return account is null
                 ? null
@@ -141,7 +146,10 @@ namespace TradeControl.Web.AppServices
 
             return await nodeContext.Set<Subject_vwCashAccount>()
                 .AsNoTracking()
-                .FirstOrDefaultAsync(item => item.AccountCode == accountCode, cancellationToken);
+                .FirstOrDefaultAsync(
+                    item => item.AccountCode == accountCode
+                        && item.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy,
+                    cancellationToken);
         }
 
         public async Task<string> SaveAsync(
@@ -171,9 +179,16 @@ namespace TradeControl.Web.AppServices
 
             var accountTypeCode = await nodeContext.Subject_tbAccountTypes
                 .AsNoTracking()
-                .Where(item => item.AccountType == model.AccountType)
-                .Select(item => item.AccountTypeCode)
-                .FirstAsync(cancellationToken);
+                .Where(item => item.AccountTypeCode != (short)NodeEnum.CashAccountType.Dummy
+                    && item.AccountType == model.AccountType)
+                .Select(item => (short?)item.AccountTypeCode)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!accountTypeCode.HasValue)
+            {
+                throw new InvalidOperationException(
+                    $"Account type '{model.AccountType}' is not available for operational accounts.");
+            }
 
             var cashCode = string.IsNullOrWhiteSpace(model.CashDescription)
                 ? null
@@ -198,7 +213,7 @@ namespace TradeControl.Web.AppServices
                     OpeningBalance = model.OpeningBalance,
                     CurrentBalance = model.OpeningBalance,
                     CoinTypeCode = model.CoinTypeCode,
-                    AccountTypeCode = accountTypeCode,
+                    AccountTypeCode = accountTypeCode.Value,
                     BalanceConstraintCode = model.BalanceConstraintCode,
                     LiquidityLevel = model.LiquidityLevel
                 };
@@ -221,7 +236,7 @@ namespace TradeControl.Web.AppServices
                            AccountClosed = {model.AccountClosed},
                            OpeningBalance = {model.OpeningBalance},
                            CoinTypeCode = {model.CoinTypeCode},
-                           AccountTypeCode = {accountTypeCode},
+                           AccountTypeCode = {accountTypeCode.Value},
                            BalanceConstraintCode = {model.BalanceConstraintCode},
                            LiquidityLevel = {model.LiquidityLevel}
                        WHERE AccountCode = {model.OriginalAccountCode}",
@@ -246,7 +261,7 @@ namespace TradeControl.Web.AppServices
             accountEntity.AccountClosed = model.AccountClosed;
             accountEntity.OpeningBalance = model.OpeningBalance;
             accountEntity.CoinTypeCode = model.CoinTypeCode;
-            accountEntity.AccountTypeCode = accountTypeCode;
+            accountEntity.AccountTypeCode = accountTypeCode.Value;
             accountEntity.BalanceConstraintCode = model.BalanceConstraintCode;
             accountEntity.LiquidityLevel = model.LiquidityLevel;
 
