@@ -135,6 +135,16 @@
                     </div>
                 </div>
             }
+            else if (_selected == ManagerTreeHost.ManagerNode.CapacityAzure)
+            {
+                <div class="d-flex flex-column" style="min-height:0; height:100%;">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <button type="button" class="tc-back-btn" @onclick="NavigateToMobileTreeAsync"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back</button>
+                        <div class="fw-semibold text-truncate ms-2">@RightHeader</div>
+                    </div>
+                    <div class="flex-grow-1 border rounded bg-light p-2 d-flex flex-column" style="min-height:0;"><CapacityAzurePanel /></div>
+                </div>
+            }
             else if (_selected == ManagerTreeHost.ManagerNode.TaxCode)
             {
                 <div class="d-flex flex-column" style="min-height:0; height:100%;">
@@ -388,6 +398,7 @@
         ManagerTreeHost.ManagerNode.Periods => $"{_companyName} / Financial Periods",
         ManagerTreeHost.ManagerNode.TaxSettings => $"{_companyName} / Tax Settings",
         ManagerTreeHost.ManagerNode.ReportingProfiles => $"{_companyName} / Reporting Profiles",
+        ManagerTreeHost.ManagerNode.CapacityAzure => $"{_companyName} / Capacity & Azure",
         ManagerTreeHost.ManagerNode.TaxCode => $"{_companyName} / Tax Codes",
         ManagerTreeHost.ManagerNode.TaxRates => $"{_companyName} / Tax Rates & Adjustments",
         ManagerTreeHost.ManagerNode.InvoiceSettings => $"{_companyName} / Invoice Settings",
@@ -465,6 +476,11 @@
         ManagerTreeHost.ManagerNode.ReportingProfiles =>
             @<div class="bg-white border rounded p-2 d-flex flex-column h-100" style="min-height:0;">
     <ReportingProfilePanel IsMobile="false" />
+</div>,
+
+        ManagerTreeHost.ManagerNode.CapacityAzure =>
+            @<div class="bg-white border rounded p-2 d-flex flex-column h-100" style="min-height:0;">
+    <CapacityAzurePanel />
 </div>,
 
         ManagerTreeHost.ManagerNode.TaxCode =>

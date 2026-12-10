@@ -10,6 +10,8 @@ using Microsoft.Extensions.Configuration;
 using TradeControl.Web.AppServices.Execution;
 using TradeControl.Web.Data;
 using TradeControl.Web.Models;
+using TradeControl.Web.AppServices.DatabaseCapacity;
+using TradeControl.Web.Authorization;
 
 namespace TradeControl.Web.Pages
 {
@@ -18,6 +20,7 @@ namespace TradeControl.Web.Pages
     {
         readonly IConfiguration Configuration;
         readonly IExecutionRuntimeState ExecutionRuntimeState;
+        readonly IDatabaseCapacityService DatabaseCapacityService;
 
         [BindProperty]
         public App_vwIdentity App_Identity { get; set; }
@@ -39,11 +42,16 @@ namespace TradeControl.Web.Pages
         public string DatabaseMaintenanceMessage { get; set; }
 
         public string MaintenanceExecutionCode { get; set; }
+        public DatabaseCapacityDashboard DatabaseCapacity { get; private set; }
+        public bool ShowDatabaseCapacity => User.IsInRole(Constants.AdministratorsRole);
 
-        public IndexModel(NodeContext context, IConfiguration configuration, IExecutionRuntimeState executionRuntimeState) : base(context)
+        public IndexModel(NodeContext context, IConfiguration configuration,
+            IExecutionRuntimeState executionRuntimeState,
+            IDatabaseCapacityService databaseCapacityService) : base(context)
         {
             Configuration = configuration;
             ExecutionRuntimeState = executionRuntimeState;
+            DatabaseCapacityService = databaseCapacityService;
         }
 
         public async Task<IActionResult> OnGetAsync()
@@ -54,6 +62,12 @@ namespace TradeControl.Web.Pages
             try
             {
                 await SetViewData();
+
+                if (ShowDatabaseCapacity)
+                {
+                    try { DatabaseCapacity = await DatabaseCapacityService.GetDashboardAsync(User); }
+                    catch { DatabaseCapacity = null; }
+                }
 
                 App_Identity = await NodeContext.App_Identity.OrderBy(i => i.UserName).SingleOrDefaultAsync();
 

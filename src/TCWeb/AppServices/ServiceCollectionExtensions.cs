@@ -16,6 +16,8 @@ using TradeControl.Web.AppServices.TaxHub.CorporationTax;
 using TradeControl.Web.AppServices.TaxHub.Vat;
 using TradeControl.Web.Tenancy;
 using TradeControl.Web.Mail;
+using TradeControl.Web.AppServices.DatabaseCapacity;
+using Azure.Core;
 
 namespace TradeControl.Web.AppServices
 {
@@ -28,6 +30,38 @@ namespace TradeControl.Web.AppServices
         public static IServiceCollection AddAppServices(this IServiceCollection services,
             IConfiguration configuration)
         {
+            services.AddOptions<DatabaseCapacityOptions>()
+                .Bind(configuration.GetSection(DatabaseCapacityOptions.SectionName))
+                .Validate(options => options.BasicSafetyThresholdGb is > 0 and <= 1.6m,
+                    "The Basic safety threshold must be greater than zero and no more than 1.6 GB.")
+                .Validate(options => options.WorkerPollSeconds is >= 5 and <= 300,
+                    "The database capacity polling interval must be between 5 and 300 seconds.")
+                .Validate(options => !options.Azure.Enabled
+                    || (!string.IsNullOrWhiteSpace(options.Azure.CatalogueConnectionStringName)
+                        && Uri.TryCreate(options.Azure.ManagementEndpoint, UriKind.Absolute, out _)
+                        && options.Azure.BasicDailyGbp > 0 && options.Azure.S0DailyGbp > 0),
+                    "Enabled Azure database capacity requires a catalogue connection, endpoint and positive Basic/S0 rates.")
+                .ValidateOnStart();
+            services.AddScoped<IDatabaseInformationReader, SqlDatabaseInformationReader>();
+            services.AddScoped<IDatabaseCapacityService, DatabaseCapacityService>();
+            services.AddScoped<DatabaseCapacityRequestProcessor>();
+            if (configuration.GetValue<bool>($"{DatabaseCapacityOptions.SectionName}:Azure:Enabled"))
+            {
+                services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential(
+                    new DefaultAzureCredentialOptions { ExcludeInteractiveBrowserCredential = true }));
+                services.AddHttpClient<AzureDatabaseCapacityProvider>();
+                services.AddScoped<IAzureDatabaseCapacityTargetResolver,
+                    CatalogueAzureDatabaseCapacityTargetResolver>();
+                services.AddScoped<IDatabaseCapacityRequestStore, CatalogueDatabaseCapacityRequestStore>();
+                services.AddScoped<IDatabaseCapacityProvider>(provider =>
+                    provider.GetRequiredService<AzureDatabaseCapacityProvider>());
+                services.AddHostedService<DatabaseCapacityWorker>();
+            }
+            else
+            {
+                services.AddScoped<IDatabaseCapacityRequestStore, NotManagedDatabaseCapacityRequestStore>();
+                services.AddScoped<IDatabaseCapacityProvider, NotManagedDatabaseCapacityProvider>();
+            }
             services.AddOptions<CorporationTaxTransactionEngineOptions>()
                 .Bind(configuration.GetSection(CorporationTaxTransactionEngineOptions.SectionName))
                 .Validate(options => options.TimeoutSeconds is >= 1 and <= 600,

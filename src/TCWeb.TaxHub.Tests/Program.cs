@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Microsoft.Extensions.FileProviders;
@@ -27,6 +28,11 @@ using TradeControl.Tax.UK.Application.DataProvision;
 using TradeControl.Tax.UK.Application.Preparation;
 using TradeControl.Tax.UK.Application.StatutoryEvidence;
 using TradeControl.Tax.UK.CompaniesHouse.Accounts.Tis6_0;
+using TradeControl.Web.AppServices;
+using TradeControl.Web.AppServices.DatabaseCapacity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Azure.Core;
 
 var assertions = 0;
 void Assert(bool condition, string message)
@@ -66,6 +72,112 @@ void AssertThrows<TException>(Action action, string message)
 }
 
 var root = FindRoot(AppContext.BaseDirectory);
+var nonAzureServices = new ServiceCollection();
+var nonAzureSettings = new Dictionary<string, string?>
+{
+    ["DatabaseCapacity:Azure:Enabled"] = "false",
+    ["Tenancy:DefaultTenantReference"] = "11111111-1111-1111-1111-111111111111",
+    ["Tenancy:DefaultConnectionStringName"] = "TCNodeContext",
+    ["ConnectionStrings:TCNodeContext"] = "Server=(local);Database=unused;Integrated Security=true;TrustServerCertificate=true"
+};
+var nonAzureConfiguration = new ConfigurationBuilder().AddInMemoryCollection(
+    nonAzureSettings).Build();
+nonAzureServices.AddAppServices(nonAzureConfiguration);
+Assert(nonAzureServices.Any(item => item.ServiceType == typeof(IDatabaseCapacityProvider)
+        && item.ImplementationType == typeof(NotManagedDatabaseCapacityProvider)),
+    "A non-Azure deployment did not register the explicit not-managed capacity provider.");
+Assert(!nonAzureServices.Any(item => item.ServiceType == typeof(TokenCredential)
+        || item.ImplementationType == typeof(DatabaseCapacityWorker)),
+    "A non-Azure deployment registered Azure credentials or capacity polling.");
+using (var nonAzureHost = new HostBuilder()
+    .ConfigureAppConfiguration(builder => builder.AddInMemoryCollection(nonAzureSettings))
+    .ConfigureServices((context, services) => services.AddAppServices(context.Configuration))
+    .Build())
+{
+    await nonAzureHost.StartAsync();
+    using var scope = nonAzureHost.Services.CreateScope();
+    Assert(scope.ServiceProvider.GetRequiredService<IDatabaseCapacityProvider>()
+            is NotManagedDatabaseCapacityProvider,
+        "A non-Azure host could not start and resolve the not-managed capacity capability.");
+    await nonAzureHost.StopAsync();
+}
+
+var capacityAdmin = new ClaimsPrincipal(new ClaimsIdentity(
+    [new Claim(ClaimTypes.Name, "capacity-admin"),
+     new Claim(ClaimTypes.NameIdentifier, "22222222-2222-2222-2222-222222222222"),
+     new Claim(ClaimTypes.Role, Constants.AdministratorsRole)],
+    "tests"));
+var capacityInformation = new StubDatabaseInformationReader(
+    new DatabaseInformation(0.24m, 0.50m, 2m, DatabaseHealthState.Healthy,
+        new DateTimeOffset(2026, 12, 10, 14, 20, 0, TimeSpan.Zero)));
+var capacityStore = new StubDatabaseCapacityRequestStore();
+var unmanagedCapacityService = new DatabaseCapacityService(capacityInformation,
+    new NotManagedDatabaseCapacityProvider(), capacityStore,
+    Options.Create(new DatabaseCapacityOptions()));
+var unmanagedDashboard = await unmanagedCapacityService.GetDashboardAsync(capacityAdmin);
+Assert(!unmanagedDashboard.Provider.IsManaged && unmanagedDashboard.BasicEligible
+       && unmanagedDashboard.Database.UsedGb == 0.24m,
+    "Provider-neutral size, health or the not-managed capability state was not preserved.");
+await AssertThrowsAsync<System.Security.SecurityException>(() => unmanagedCapacityService.GetDashboardAsync(
+        new ClaimsPrincipal(new ClaimsIdentity())),
+    "A non-admin principal received database capacity details.");
+await AssertThrowsAsync<InvalidOperationException>(() => unmanagedCapacityService.RequestAsync(
+        capacityAdmin, DatabaseCapacityProfile.S0),
+    "A forged scaling request was accepted without a scaling capability.");
+
+var managedCapacityProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+using (var azureS0 = JsonDocument.Parse("""
+    {"sku":{"name":"Standard","tier":"Standard"},
+     "properties":{"currentServiceObjectiveName":"S0","status":"Online"}}
+    """))
+{
+    Assert(AzureDatabaseCapacityProvider.ParseProfile(azureS0.RootElement)
+            == DatabaseCapacityProfile.S0,
+        "Azure SQL S0 was not resolved from currentServiceObjectiveName when sku.name was Standard.");
+}
+var managedCapacityService = new DatabaseCapacityService(capacityInformation,
+    managedCapacityProvider, capacityStore, Options.Create(new DatabaseCapacityOptions()));
+var scaleUp = await managedCapacityService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0);
+Assert(scaleUp.PreviousProfile == DatabaseCapacityProfile.Basic
+       && scaleUp.TargetProfile == DatabaseCapacityProfile.S0
+       && scaleUp.SealedHourlyGbp == 0.4613m / 24m,
+    "The Basic-to-S0 request did not seal its shadow rate or profile transition.");
+var capacityProcessor = new DatabaseCapacityRequestProcessor(capacityStore,
+    managedCapacityProvider, capacityInformation);
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
+       && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.S0,
+    "The durable Basic-to-S0 request was not polled and post-change verified.");
+var scaleDown = await managedCapacityService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.Basic);
+Assert(scaleDown.PreviousProfile == DatabaseCapacityProfile.S0
+       && scaleDown.TargetProfile == DatabaseCapacityProfile.Basic,
+    "The S0-to-Basic checkpoint request was not accepted for an eligible database.");
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
+       && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.Basic,
+    "The durable S0-to-Basic request was not polled and post-change verified.");
+managedCapacityProvider.CurrentProfile = DatabaseCapacityProfile.S0;
+var overThresholdService = new DatabaseCapacityService(
+    new StubDatabaseInformationReader(new DatabaseInformation(1.51m, 1.75m, 10m,
+        DatabaseHealthState.Healthy, DateTimeOffset.UtcNow)), managedCapacityProvider,
+    capacityStore, Options.Create(new DatabaseCapacityOptions()));
+await AssertThrowsAsync<InvalidOperationException>(() => overThresholdService.RequestAsync(
+        capacityAdmin, DatabaseCapacityProfile.Basic),
+    "A Basic demotion was accepted above the configured safety threshold.");
+var capacityPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
+    "Manager", "Components", "CapacityAzurePanel.razor"));
+Assert(capacityPanelSource.Contains("PeriodicTimer(LiveRefreshInterval)", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("@implements IAsyncDisposable", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("StopPolling();", StringComparison.Ordinal),
+    "The capacity workspace does not poll live operation state or stop polling with its component lifecycle.");
+Assert(capacityPanelSource.Contains("aria-live=\"polite\"", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("DatabaseCapacityRequestState.Verifying", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("Updates automatically every 2 seconds.", StringComparison.Ordinal),
+    "The capacity workspace does not present accessible live progress through post-change verification.");
 Assert(CorporationTaxSupportedScopeDeclaration.Version == "TC-CT-SCOPE-1"
     && CorporationTaxSupportedScopeDeclaration.Sha256.Length == 64,
     "The Corporation Tax supported-scope declaration is not versioned and fingerprinted.");
@@ -3399,6 +3511,82 @@ file sealed class StubCompaniesHouseStatusTransactionIdSource(params string[] tr
     private readonly Queue<string> _transactionIds = new(transactionIds);
 
     public string Allocate() => _transactionIds.Dequeue();
+}
+
+file sealed class StubDatabaseInformationReader(DatabaseInformation value) : IDatabaseInformationReader
+{
+    public Task<DatabaseInformation> ReadAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(value);
+}
+
+file sealed class StubDatabaseCapacityProvider(DatabaseCapacityProfile profile) : IDatabaseCapacityProvider
+{
+    public DatabaseCapacityProfile CurrentProfile { get; set; } = profile;
+    private DatabaseCapacityProfile? _pendingProfile;
+    public bool SupportsScaling => true;
+    public Task<ProviderCapacityStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ProviderCapacityStatus(true, true, CurrentProfile,
+            ProviderOperationState.Ready, DateTimeOffset.UtcNow,
+            [new(DatabaseCapacityProfile.Basic, 0.1533m, new DateOnly(2026, 12, 10)),
+             new(DatabaseCapacityProfile.S0, 0.4613m, new DateOnly(2026, 12, 10))], "test"));
+    public Task<string> BeginScaleAsync(DatabaseCapacityProfile target,
+        CancellationToken cancellationToken = default)
+    {
+        _pendingProfile = target;
+        return Task.FromResult("operation");
+    }
+    public Task<ProviderOperationState> PollAsync(string operationReference,
+        DatabaseCapacityProfile target, CancellationToken cancellationToken = default)
+    {
+        CurrentProfile = _pendingProfile ?? target;
+        _pendingProfile = null;
+        return Task.FromResult(ProviderOperationState.Succeeded);
+    }
+}
+
+file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestStore
+{
+    private CapacityRequest? _active;
+    private readonly List<CapacityRequest> _history = [];
+    private string? _operation;
+    public DatabaseCapacityRequestState? LastState { get; private set; }
+    public Task<CapacityRequest> EnqueueAsync(DatabaseCapacityProfile previous,
+        DatabaseCapacityProfile target, CapacityRate rate, string requestedBy,
+        CancellationToken cancellationToken = default)
+    {
+        _active = new CapacityRequest(Guid.NewGuid(), previous, target,
+            DatabaseCapacityRequestState.Queued, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            rate.HourlyGbp, rate.EffectiveDate, rate.Source);
+        _history.Add(_active);
+        LastState = _active.State;
+        return Task.FromResult(_active);
+    }
+    public Task<CapacityRequest?> GetActiveAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(_active?.State is DatabaseCapacityRequestState.Queued
+            or DatabaseCapacityRequestState.Scaling or DatabaseCapacityRequestState.Verifying ? _active : null);
+    public Task<IReadOnlyList<CapacityRequest>> ListAsync(int count, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CapacityRequest>>(_history);
+    public Task<CapacityRequest?> TryClaimAsync(CancellationToken cancellationToken = default)
+    {
+        if (_active?.State == DatabaseCapacityRequestState.Queued)
+            _active = _active with { State = DatabaseCapacityRequestState.Scaling, UpdatedAtUtc = DateTimeOffset.UtcNow };
+        return Task.FromResult(_active?.State is DatabaseCapacityRequestState.Scaling
+            or DatabaseCapacityRequestState.Verifying ? _active : null);
+    }
+    public Task SetOperationAsync(Guid requestId, string operationReference, CancellationToken cancellationToken = default)
+    { _operation = operationReference; return Task.CompletedTask; }
+    public Task<string?> GetOperationAsync(Guid requestId, CancellationToken cancellationToken = default) => Task.FromResult(_operation);
+    public Task TransitionAsync(Guid requestId, DatabaseCapacityRequestState expected,
+        DatabaseCapacityRequestState next, string? failureCode = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_active?.State != expected) throw new InvalidOperationException("Unexpected test transition.");
+        _active = _active with { State = next, UpdatedAtUtc = DateTimeOffset.UtcNow, FailureCode = failureCode };
+        LastState = next;
+        if (next is DatabaseCapacityRequestState.Completed or DatabaseCapacityRequestState.Failed
+            or DatabaseCapacityRequestState.ReconciliationRequired) _operation = null;
+        return Task.CompletedTask;
+    }
 }
 
 file sealed class StubCompaniesHouseStatusRequestMaterializer : ICompaniesHouseStatusRequestMaterializer

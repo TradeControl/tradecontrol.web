@@ -1,0 +1,166 @@
+@using TradeControl.Web.AppServices.DatabaseCapacity
+@using TradeControl.Web.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IDatabaseCapacityService CapacityService
+@implements IAsyncDisposable
+
+<div class="flex-grow-1 overflow-auto p-3">
+@if (!_admin) { <div class="alert alert-danger">Administrator permission is required.</div> }
+else if (_loading) { <p class="text-muted">Reading database capacity…</p> }
+else if (_error is not null && _dashboard?.ActiveRequest is null) { <div class="alert alert-warning">@_error</div><button class="btn btn-outline-secondary btn-sm" @onclick="ReloadAsync">Retry</button> }
+else if (_dashboard is not null)
+{
+    <div class="d-flex justify-content-between mb-3"><div><h2 class="h6 mb-1">Capacity &amp; Azure</h2><div class="small text-muted">Used data, allocated space and the configured limit are separate measurements.</div></div><div class="text-end"><button class="btn btn-outline-secondary btn-sm" disabled="@_refreshing" @onclick="ReloadAsync">Refresh</button><div class="small text-muted mt-1">@LiveStatusText</div></div></div>
+    @if (_error is not null) { <div class="alert alert-info py-2" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>@_error</div> }
+    <div class="row g-3 mb-3">
+        <div class="col-md-6"><div class="border rounded p-3 h-100"><div class="small text-uppercase text-muted">Database</div><dl class="row small mb-0 mt-2">
+            <dt class="col-7">Health</dt><dd class="col-5">@HealthText</dd><dt class="col-7">Used data</dt><dd class="col-5">@Gb(_dashboard.Database.UsedGb)</dd>
+            <dt class="col-7">Allocated file space</dt><dd class="col-5">@Gb(_dashboard.Database.AllocatedGb)</dd><dt class="col-7">Configured limit</dt><dd class="col-5">@Gb(_dashboard.Database.MaximumGb)</dd>
+            <dt class="col-7">Remaining headroom</dt><dd class="col-5">@Gb(_dashboard.Database.HeadroomGb) (@_dashboard.Database.HeadroomPercent.ToString("0.0")%)</dd><dt class="col-7">Measured</dt><dd class="col-5">@_dashboard.Database.MeasuredAtUtc.ToLocalTime().ToString("g")</dd>
+        </dl></div></div>
+        <div class="col-md-6"><div class="border rounded p-3 h-100"><div class="small text-uppercase text-muted">Provider capability</div><div class="fw-semibold mt-2">@_dashboard.Provider.CapabilityMessage</div>
+        @if (_dashboard.Provider.IsManaged) { <dl class="row small mb-0 mt-2"><dt class="col-7">Effective profile</dt><dd class="col-5">@_dashboard.Provider.CurrentProfile</dd><dt class="col-7">Operation</dt><dd class="col-5">@OperationText</dd></dl> }
+        </div></div>
+    </div>
+    @if (_dashboard.Provider.IsManaged)
+    {
+        <div class="border rounded p-3 mb-3"><h3 class="h6">Basic eligibility</h3><div class="@(_dashboard.BasicEligible ? "text-success" : "text-warning")">@(_dashboard.BasicEligible ? "Eligible" : "Not eligible") — @_dashboard.BasicEligibilityReason</div><div class="small text-muted mt-1">Azure Basic limit: 2.00 GB. Trade Control safety threshold: 1.50 GB.</div></div>
+        <div class="border rounded p-3 mb-3"><h3 class="h6">Planning rates (shadow cost only)</h3><div class="table-responsive"><table class="table table-sm mb-2"><thead><tr><th>Profile</th><th>Hour</th><th>Day</th><th>Month</th><th>As of</th></tr></thead><tbody>
+        @foreach (var rate in _dashboard.Provider.Rates) { <tr><td>@rate.Profile</td><td>@Money(rate.HourlyGbp)</td><td>@Money(rate.DailyGbp)</td><td>@Money(rate.MonthlyGbp)</td><td>@rate.EffectiveDate.ToString("d MMM yyyy")</td></tr> }
+        </tbody></table></div><div class="small text-muted">Internal direct-database estimate; not a customer charge and exclusive of VAT and platform costs.</div></div>
+        <div class="border rounded p-3 mb-3"><h3 class="h6">Manual profile change</h3><p class="small text-muted">A change can briefly interrupt connections. Completion requires Azure polling plus post-change SQL health and profile verification.</p>
+        @if (_dashboard.ActiveRequest is not null) { <div class="alert alert-info py-2 mb-0" role="status" aria-live="polite"><div class="d-flex align-items-center fw-semibold"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>@_dashboard.ActiveRequest.TargetProfile — @_dashboard.ActiveRequest.State</div><div class="small mt-1">@ActiveRequestDetail</div><div class="small text-muted mt-1">Updates automatically every 2 seconds.</div></div> }
+        else { <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" disabled="@(_dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.S0)" @onclick="() => RequestAsync(DatabaseCapacityProfile.S0)">Scale to S0</button><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.BasicEligible || _dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.Basic)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div> }
+        </div>
+    }
+    @if (_dashboard.History.Count > 0) { <div class="border rounded p-3"><h3 class="h6">Request history</h3><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Requested</th><th>Change</th><th>State</th><th>Sealed rate</th></tr></thead><tbody>@foreach (var item in _dashboard.History) { <tr><td>@item.RequestedAtUtc.ToLocalTime().ToString("g")</td><td>@item.PreviousProfile → @item.TargetProfile</td><td>@item.State</td><td>@Money(item.SealedHourlyGbp)/hour</td></tr> }</tbody></table></div></div> }
+}
+</div>
+
+@code {
+    private static readonly TimeSpan LiveRefreshInterval = TimeSpan.FromSeconds(2);
+    private bool _admin, _loading = true, _refreshing;
+    private string? _error;
+    private DatabaseCapacityDashboard? _dashboard;
+    private CancellationTokenSource? _pollCts;
+    private DateTimeOffset? _lastUpdatedAtUtc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _admin = user.IsInRole(Constants.AdministratorsRole);
+        if (_admin) await LoadAsync(user);
+        else _loading = false;
+    }
+
+    private async Task ReloadAsync() =>
+        await LoadAsync((await AuthenticationStateProvider.GetAuthenticationStateAsync()).User);
+
+    private async Task LoadAsync(System.Security.Claims.ClaimsPrincipal user,
+        bool showLoading = true, bool managePolling = true)
+    {
+        if (_refreshing) return;
+
+        _refreshing = true;
+        if (showLoading) _loading = true;
+        _error = null;
+        try
+        {
+            _dashboard = await CapacityService.GetDashboardAsync(user);
+            _lastUpdatedAtUtc = DateTimeOffset.UtcNow;
+        }
+        catch
+        {
+            _error = _dashboard?.ActiveRequest is
+                { State: DatabaseCapacityRequestState.Queued or DatabaseCapacityRequestState.Scaling or DatabaseCapacityRequestState.Verifying } request
+                ? $"{request.TargetProfile} profile change is in progress. Brief database connection interruptions are expected while Azure applies the change."
+                : "Database capacity status is temporarily unavailable.";
+        }
+        finally
+        {
+            if (showLoading) _loading = false;
+            _refreshing = false;
+        }
+
+        if (managePolling) UpdatePolling();
+    }
+
+    private async Task RequestAsync(DatabaseCapacityProfile target)
+    {
+        try
+        {
+            var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            await CapacityService.RequestAsync(user, target);
+            await LoadAsync(user);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void UpdatePolling()
+    {
+        if (_dashboard?.ActiveRequest is null)
+        {
+            StopPolling();
+            return;
+        }
+
+        if (_pollCts is not null) return;
+        _pollCts = new CancellationTokenSource();
+        _ = PollDashboardAsync(_pollCts.Token);
+    }
+
+    private async Task PollDashboardAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(LiveRefreshInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+                    await LoadAsync(user, showLoading: false, managePolling: false);
+                    if (_dashboard?.ActiveRequest is null) StopPolling();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void StopPolling()
+    {
+        if (_pollCts is null) return;
+        _pollCts.Cancel();
+        _pollCts.Dispose();
+        _pollCts = null;
+    }
+
+    private string ActiveRequestDetail => _dashboard!.ActiveRequest!.State switch
+    {
+        DatabaseCapacityRequestState.Queued => "Request accepted; waiting for the capacity worker.",
+        DatabaseCapacityRequestState.Scaling => "Azure is applying the requested database profile.",
+        DatabaseCapacityRequestState.Verifying => "Azure has applied the change; verifying SQL health and the effective profile.",
+        _ => "Refreshing operation status."
+    };
+
+    private string LiveStatusText => _dashboard?.ActiveRequest is not null
+        ? "Live updates on"
+        : _lastUpdatedAtUtc is null ? "" : $"Updated {_lastUpdatedAtUtc.Value.ToLocalTime():T}";
+    private string HealthText => _dashboard!.IsStale(DateTimeOffset.UtcNow) ? "Stale" : _dashboard.Database.Health.ToString();
+    private string OperationText => _dashboard!.ActiveRequest?.State.ToString() ?? _dashboard.Provider.OperationState.ToString();
+    private static string Gb(decimal value) => $"{value:0.00} GB";
+    private static string Money(decimal value) => $"£{value:0.0000}";
+
+    public ValueTask DisposeAsync()
+    {
+        StopPolling();
+        return ValueTask.CompletedTask;
+    }
+}

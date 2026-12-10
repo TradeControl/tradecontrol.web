@@ -1,0 +1,138 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Azure.Core;
+using Azure.Identity;
+using Microsoft.Extensions.Options;
+
+namespace TradeControl.Web.AppServices.DatabaseCapacity;
+
+internal sealed class AzureDatabaseCapacityProvider(
+    HttpClient client, TokenCredential credential, IOptions<DatabaseCapacityOptions> options,
+    IAzureDatabaseCapacityTargetResolver targetResolver)
+    : IDatabaseCapacityProvider
+{
+    private readonly AzureDatabaseCapacityOptions _options = options.Value.Azure;
+    public bool SupportsScaling => true;
+
+    public async Task<ProviderCapacityStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var target = await targetResolver.ResolveAsync(cancellationToken);
+        if (target is null)
+            return new ProviderCapacityStatus(false, false, null, ProviderOperationState.Ready,
+                DateTimeOffset.UtcNow, [], "Not managed by this deployment");
+        using var document = await SendAsync(HttpMethod.Get, ResourceUri(target), null, cancellationToken);
+        var root = document.RootElement;
+        var profile = ParseProfile(root);
+        var resourceStatus = root.TryGetProperty("properties", out var properties)
+            && properties.TryGetProperty("status", out var status) ? status.GetString() : null;
+        var operationState = string.Equals(resourceStatus, "Scaling", StringComparison.OrdinalIgnoreCase)
+            ? ProviderOperationState.InProgress : ProviderOperationState.Ready;
+        return new ProviderCapacityStatus(true, true, profile, operationState,
+            DateTimeOffset.UtcNow, Rates(), "Managed by Azure SQL");
+    }
+
+    public async Task<string> BeginScaleAsync(DatabaseCapacityProfile target,
+        CancellationToken cancellationToken = default)
+    {
+        var targetResource = await RequiredTargetAsync(cancellationToken);
+        var body = target == DatabaseCapacityProfile.Basic
+            ? JsonSerializer.Serialize(new
+            {
+                sku = new { name = Sku(target), tier = Tier(target) },
+                properties = new { maxSizeBytes = 2L * 1024 * 1024 * 1024 }
+            })
+            : JsonSerializer.Serialize(new { sku = new { name = Sku(target), tier = Tier(target) } });
+        using var request = await CreateRequestAsync(HttpMethod.Patch, ResourceUri(targetResource), body, cancellationToken);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Accepted))
+            throw new HttpRequestException("Azure rejected the database capacity operation.", null, response.StatusCode);
+        if (!response.Headers.TryGetValues("Azure-AsyncOperation", out var values)) return ResourceUri(targetResource);
+        var operation = values.First();
+        return Uri.TryCreate(operation, UriKind.Absolute, out _)
+            ? operation : $"{_options.ManagementEndpoint.TrimEnd('/')}/{operation.TrimStart('/')}";
+    }
+
+    public async Task<ProviderOperationState> PollAsync(string operationReference,
+        DatabaseCapacityProfile target, CancellationToken cancellationToken = default)
+    {
+        var targetResource = await RequiredTargetAsync(cancellationToken);
+        if (!string.Equals(operationReference, ResourceUri(targetResource), StringComparison.Ordinal))
+        {
+            using var operation = await SendAsync(HttpMethod.Get, operationReference, null, cancellationToken);
+            if (operation.RootElement.TryGetProperty("status", out var status))
+            {
+                return status.GetString()?.ToUpperInvariant() switch
+                {
+                    "SUCCEEDED" => await VerifyProfileAsync(target, cancellationToken),
+                    "FAILED" or "CANCELED" => ProviderOperationState.Failed,
+                    _ => ProviderOperationState.InProgress
+                };
+            }
+        }
+        return await VerifyProfileAsync(target, cancellationToken);
+    }
+
+    private async Task<ProviderOperationState> VerifyProfileAsync(DatabaseCapacityProfile target,
+        CancellationToken cancellationToken) =>
+        (await GetStatusAsync(cancellationToken)).CurrentProfile == target
+            ? ProviderOperationState.Succeeded : ProviderOperationState.InProgress;
+
+    private async Task<JsonDocument> SendAsync(HttpMethod method, string uri, string? body,
+        CancellationToken cancellationToken)
+    {
+        using var request = await CreateRequestAsync(method, uri, body, cancellationToken);
+        using var response = await client.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
+    }
+
+    private async Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string uri, string? body,
+        CancellationToken cancellationToken)
+    {
+        var token = await credential.GetTokenAsync(
+            new TokenRequestContext(["https://management.azure.com/.default"]), cancellationToken);
+        var request = new HttpRequestMessage(method, uri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        return request;
+    }
+
+    private string ResourceUri(AzureDatabaseCapacityTarget target)
+    {
+        var endpoint = _options.ManagementEndpoint.TrimEnd('/');
+        var resource = target.ResourceId.Trim();
+        if (!resource.StartsWith('/')) resource = "/" + resource;
+        return $"{endpoint}{resource}?api-version={Uri.EscapeDataString(_options.ApiVersion)}";
+    }
+
+    private async Task<AzureDatabaseCapacityTarget> RequiredTargetAsync(
+        CancellationToken cancellationToken) =>
+        await targetResolver.ResolveAsync(cancellationToken)
+        ?? throw new NotSupportedException("Database capacity is not managed by this deployment.");
+
+    private IReadOnlyList<CapacityRate> Rates() =>
+    [
+        new(DatabaseCapacityProfile.Basic, _options.BasicDailyGbp, _options.RateEffectiveDate),
+        new(DatabaseCapacityProfile.S0, _options.S0DailyGbp, _options.RateEffectiveDate)
+    ];
+
+    internal static DatabaseCapacityProfile ParseProfile(JsonElement resource)
+    {
+        var profile = resource.TryGetProperty("properties", out var properties)
+            && properties.TryGetProperty("currentServiceObjectiveName", out var serviceObjective)
+            ? serviceObjective.GetString()
+            : resource.GetProperty("sku").GetProperty("name").GetString();
+        return ParseProfile(profile);
+    }
+
+    private static DatabaseCapacityProfile ParseProfile(string? profile) => profile?.ToUpperInvariant() switch
+    {
+        "BASIC" => DatabaseCapacityProfile.Basic,
+        "S0" => DatabaseCapacityProfile.S0,
+        _ => throw new InvalidOperationException("The Azure SQL profile is outside the Basic/S0 checkpoint scope.")
+    };
+    private static string Sku(DatabaseCapacityProfile profile) => profile == DatabaseCapacityProfile.Basic ? "Basic" : "S0";
+    private static string Tier(DatabaseCapacityProfile profile) => profile == DatabaseCapacityProfile.Basic ? "Basic" : "Standard";
+}
