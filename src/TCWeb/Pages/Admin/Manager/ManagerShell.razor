@@ -1,9 +1,11 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.JSInterop
 @using TradeControl.Web.AppServices
+@using TradeControl.Web.AppServices.DatabaseCapacity
 @using TradeControl.Web.Pages.Admin.Manager.Components
 
 @inject Wangkanai.Detection.Services.IDetectionService Detection
+@inject IDatabaseCapacityProvider DatabaseCapacityProvider
 
 <div class="tc-tree-manager">
     <div class="tc-tree-manager-frame border rounded bg-white p-2">
@@ -135,7 +137,7 @@
                     </div>
                 </div>
             }
-            else if (_selected == ManagerTreeHost.ManagerNode.CapacityAzure)
+            else if (ShowDatabaseCapacity && _selected == ManagerTreeHost.ManagerNode.CapacityAzure)
             {
                 <div class="d-flex flex-column" style="min-height:0; height:100%;">
                     <div class="d-flex align-items-center justify-content-between mb-2">
@@ -318,6 +320,7 @@
                         <ManagerTreeHost @ref="_treeHost"
                                          RootLabel="@_companyName"
                                          IsMobile="true"
+                                         ShowDatabaseCapacity="@ShowDatabaseCapacity"
                                          InitialSelectedNode="@_selected"
                                          InitialContentType="@_selectedContentType"
                                          InitialTemplateKey="@_initialTemplateKey"
@@ -339,6 +342,7 @@
                             <ManagerTreeHost @ref="_treeHost"
                                              RootLabel="@_companyName"
                                              IsMobile="false"
+                                             ShowDatabaseCapacity="@ShowDatabaseCapacity"
                                              InitialSelectedNode="@_selected"
                                              InitialContentType="@_selectedContentType"
                                              InitialTemplateKey="@_initialTemplateKey"
@@ -369,6 +373,7 @@
 @code {
     [Parameter] public string CompanyName { get; set; } = "Business";
     [Parameter] public bool IsInitialSetup { get; set; }
+    private bool ShowDatabaseCapacity => DatabaseCapacityProvider.SupportsScaling;
 
     private bool _isMobile;
     private string _companyName = "Business";
@@ -555,6 +560,9 @@
             if (Enum.TryParse<ManagerTreeHost.ManagerNode>(nodeValue.ToString(), ignoreCase: true, out var node))
                 _selected = node;
         }
+
+        if (!ShowDatabaseCapacity && _selected == ManagerTreeHost.ManagerNode.CapacityAzure)
+            _selected = ManagerTreeHost.ManagerNode.Root;
 
         if (qs.TryGetValue("returnNode", out var returnNodeValue))
         {

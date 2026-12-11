@@ -20,7 +20,7 @@ internal sealed class AzureDatabaseCapacityProvider(
     {
         var target = await targetResolver.ResolveAsync(cancellationToken);
         if (target is null)
-            return new ProviderCapacityStatus(false, false, null, ProviderOperationState.Ready,
+            return new ProviderCapacityStatus(false, false, null, null, ProviderOperationState.Ready,
                 DateTimeOffset.UtcNow, [], "Not managed by this deployment");
         using var document = await SendAsync(HttpMethod.Get, ResourceUri(target), null, cancellationToken);
         var root = document.RootElement;
@@ -29,21 +29,20 @@ internal sealed class AzureDatabaseCapacityProvider(
             && properties.TryGetProperty("status", out var status) ? status.GetString() : null;
         var operationState = string.Equals(resourceStatus, "Scaling", StringComparison.OrdinalIgnoreCase)
             ? ProviderOperationState.InProgress : ProviderOperationState.Ready;
-        return new ProviderCapacityStatus(true, true, profile, operationState,
+        var maximumBytes = ParseMaximumBytes(root);
+        return new ProviderCapacityStatus(true, true, profile, maximumBytes, operationState,
             DateTimeOffset.UtcNow, Rates(), "Managed by Azure SQL");
     }
 
-    public async Task<string> BeginScaleAsync(DatabaseCapacityProfile target,
+    public async Task<string> BeginScaleAsync(DatabaseCapacityTarget target,
         CancellationToken cancellationToken = default)
     {
         var targetResource = await RequiredTargetAsync(cancellationToken);
-        var body = target == DatabaseCapacityProfile.Basic
-            ? JsonSerializer.Serialize(new
-            {
-                sku = new { name = Sku(target), tier = Tier(target) },
-                properties = new { maxSizeBytes = 2L * 1024 * 1024 * 1024 }
-            })
-            : JsonSerializer.Serialize(new { sku = new { name = Sku(target), tier = Tier(target) } });
+        var body = JsonSerializer.Serialize(new
+        {
+            sku = new { name = Sku(target.Profile), tier = Tier(target.Profile) },
+            properties = new { maxSizeBytes = target.MaximumBytes }
+        });
         using var request = await CreateRequestAsync(HttpMethod.Patch, ResourceUri(targetResource), body, cancellationToken);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.Accepted))
@@ -55,7 +54,7 @@ internal sealed class AzureDatabaseCapacityProvider(
     }
 
     public async Task<ProviderOperationState> PollAsync(string operationReference,
-        DatabaseCapacityProfile target, CancellationToken cancellationToken = default)
+        DatabaseCapacityTarget target, CancellationToken cancellationToken = default)
     {
         var targetResource = await RequiredTargetAsync(cancellationToken);
         if (!string.Equals(operationReference, ResourceUri(targetResource), StringComparison.Ordinal))
@@ -65,19 +64,22 @@ internal sealed class AzureDatabaseCapacityProvider(
             {
                 return status.GetString()?.ToUpperInvariant() switch
                 {
-                    "SUCCEEDED" => await VerifyProfileAsync(target, cancellationToken),
+                    "SUCCEEDED" => await VerifyTargetAsync(target, cancellationToken),
                     "FAILED" or "CANCELED" => ProviderOperationState.Failed,
                     _ => ProviderOperationState.InProgress
                 };
             }
         }
-        return await VerifyProfileAsync(target, cancellationToken);
+        return await VerifyTargetAsync(target, cancellationToken);
     }
 
-    private async Task<ProviderOperationState> VerifyProfileAsync(DatabaseCapacityProfile target,
-        CancellationToken cancellationToken) =>
-        (await GetStatusAsync(cancellationToken)).CurrentProfile == target
+    private async Task<ProviderOperationState> VerifyTargetAsync(DatabaseCapacityTarget target,
+        CancellationToken cancellationToken)
+    {
+        var status = await GetStatusAsync(cancellationToken);
+        return status.CurrentProfile == target.Profile && status.MaximumBytes == target.MaximumBytes
             ? ProviderOperationState.Succeeded : ProviderOperationState.InProgress;
+    }
 
     private async Task<JsonDocument> SendAsync(HttpMethod method, string uri, string? body,
         CancellationToken cancellationToken)
@@ -114,8 +116,10 @@ internal sealed class AzureDatabaseCapacityProvider(
 
     private IReadOnlyList<CapacityRate> Rates() =>
     [
-        new(DatabaseCapacityProfile.Basic, _options.BasicDailyGbp, _options.RateEffectiveDate),
-        new(DatabaseCapacityProfile.S0, _options.S0DailyGbp, _options.RateEffectiveDate)
+        new(DatabaseCapacityProfile.Basic, _options.BasicDailyGbp, _options.RateEffectiveDate,
+            Region: _options.Region, Currency: _options.Currency),
+        new(DatabaseCapacityProfile.S0, _options.S0DailyGbp, _options.RateEffectiveDate,
+            Region: _options.Region, Currency: _options.Currency)
     ];
 
     internal static DatabaseCapacityProfile ParseProfile(JsonElement resource)
@@ -126,6 +130,9 @@ internal sealed class AzureDatabaseCapacityProvider(
             : resource.GetProperty("sku").GetProperty("name").GetString();
         return ParseProfile(profile);
     }
+
+    internal static long ParseMaximumBytes(JsonElement resource) =>
+        resource.GetProperty("properties").GetProperty("maxSizeBytes").GetInt64();
 
     private static DatabaseCapacityProfile ParseProfile(string? profile) => profile?.ToUpperInvariant() switch
     {

@@ -29,12 +29,32 @@ else if (_dashboard is not null)
         <div class="border rounded p-3 mb-3"><h3 class="h6">Planning rates (shadow cost only)</h3><div class="table-responsive"><table class="table table-sm mb-2"><thead><tr><th>Profile</th><th>Hour</th><th>Day</th><th>Month</th><th>As of</th></tr></thead><tbody>
         @foreach (var rate in _dashboard.Provider.Rates) { <tr><td>@rate.Profile</td><td>@Money(rate.HourlyGbp)</td><td>@Money(rate.DailyGbp)</td><td>@Money(rate.MonthlyGbp)</td><td>@rate.EffectiveDate.ToString("d MMM yyyy")</td></tr> }
         </tbody></table></div><div class="small text-muted">Internal direct-database estimate; not a customer charge and exclusive of VAT and platform costs.</div></div>
-        <div class="border rounded p-3 mb-3"><h3 class="h6">Manual profile change</h3><p class="small text-muted">A change can briefly interrupt connections. Completion requires Azure polling plus post-change SQL health and profile verification.</p>
-        @if (_dashboard.ActiveRequest is not null) { <div class="alert alert-info py-2 mb-0" role="status" aria-live="polite"><div class="d-flex align-items-center fw-semibold"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>@_dashboard.ActiveRequest.TargetProfile — @_dashboard.ActiveRequest.State</div><div class="small mt-1">@ActiveRequestDetail</div><div class="small text-muted mt-1">Updates automatically every 2 seconds.</div></div> }
-        else { <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" disabled="@(_dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.S0)" @onclick="() => RequestAsync(DatabaseCapacityProfile.S0)">Scale to S0</button><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.BasicEligible || _dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.Basic)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div> }
+        <div class="border rounded p-3 mb-3"><h3 class="h6">Manual capacity change</h3><p class="small text-muted">A change can briefly interrupt connections. Completion requires Azure polling plus post-change SQL health, profile and size verification.</p>
+        @if (_dashboard.ActiveRequest is not null) { <div class="alert alert-info py-2 mb-0" role="status" aria-live="polite"><div class="d-flex align-items-center fw-semibold"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>@ActiveRequestLabel — @_dashboard.ActiveRequest.State</div><div class="small mt-1">@ActiveRequestDetail</div><div class="small text-muted mt-1">Updates automatically every 2 seconds.</div></div> }
+        else
+        {
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-lg-8">
+                    <label class="form-label small fw-semibold d-flex justify-content-between align-items-center" for="database-maximum-size"><span>S0 maximum database size</span><output class="badge text-bg-primary" for="database-maximum-size">@SelectedMaximumGb GB</output></label>
+                    <input id="database-maximum-size" class="form-range" type="range" min="@MinimumSafeMaximumIndex" max="@(DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count - 1)" step="1" @bind="_selectedMaximumIndex" @bind:event="oninput" aria-label="S0 maximum database size" aria-valuetext="@($"{SelectedMaximumGb} gigabytes")" />
+                    <div class="d-flex justify-content-between small text-muted" aria-hidden="true"><span>@DatabaseCapacityLimits.S0MaximumSizeOptionsGb[MinimumSafeMaximumIndex] GB</span><span>@DatabaseCapacityLimits.S0MaximumGb GB</span></div>
+                </div>
+                <div class="col-12 col-lg-auto"><button class="btn btn-primary btn-sm w-100" disabled="@(!CanSubmitSelectedCapacity)" @onclick="RequestSelectedCapacityAsync">@SelectedCapacityAction</button></div>
+            </div>
+            <div class="small text-muted mt-2">The slider uses Azure-supported S0 limits from 2 to 250 GB. A reduction is blocked below current allocated file space; changing this limit does not change the S0 planning rate.</div>
+            @if (_dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.S0)
+            {
+                <div class="mt-3"><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.BasicEligible)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div>
+            }
+        }
         </div>
     }
-    @if (_dashboard.History.Count > 0) { <div class="border rounded p-3"><h3 class="h6">Request history</h3><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Requested</th><th>Change</th><th>State</th><th>Sealed rate</th></tr></thead><tbody>@foreach (var item in _dashboard.History) { <tr><td>@item.RequestedAtUtc.ToLocalTime().ToString("g")</td><td>@item.PreviousProfile → @item.TargetProfile</td><td>@item.State</td><td>@Money(item.SealedHourlyGbp)/hour</td></tr> }</tbody></table></div></div> }
+    @if (_dashboard.Provider.IsManaged && _dashboard.ShadowLedger.TrackedFromUtc is not null)
+    {
+        <div class="border rounded p-3 mb-3"><h3 class="h6">Shadow capacity ledger</h3><div class="row g-2 small mb-2"><div class="col-12 col-sm-4"><span class="text-muted">Tracked since</span><br /><span class="fw-semibold">@_dashboard.ShadowLedger.TrackedFromUtc.Value.ToLocalTime().ToString("g")</span></div><div class="col-6 col-sm-4"><span class="text-muted">Profile hours</span><br /><span class="fw-semibold">@_dashboard.ShadowLedger.ProfileHours.ToString("0.000")</span></div><div class="col-6 col-sm-4"><span class="text-muted">Shadow cost</span><br /><span class="fw-semibold">@Money(_dashboard.ShadowLedger.ShadowCostGbp)</span></div></div>
+        <div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th>Effective</th><th>Capacity</th><th>Hours</th><th>Shadow cost</th></tr></thead><tbody>@foreach (var period in _dashboard.ShadowLedger.Periods.Take(10)) { <tr><td>@period.EffectiveFromUtc.ToLocalTime().ToString("g") → @(period.EffectiveToUtc?.ToLocalTime().ToString("g") ?? "Current")</td><td>@period.Profile / @DatabaseCapacityLimits.ToGb(period.MaximumBytes).ToString("0.##") GB</td><td>@period.HoursAt(_dashboard.ShadowLedger.AsOfUtc).ToString("0.000")</td><td>@Money(period.ShadowCostAt(_dashboard.ShadowLedger.AsOfUtc))</td></tr> }</tbody></table></div><div class="small text-muted">Internal reconstruction from verified effective periods at sealed @(_dashboard.ShadowLedger.Periods.First().RateCurrency) rates; not a customer charge.</div></div>
+    }
+    @if (_dashboard.History.Count > 0) { <div class="border rounded p-3"><h3 class="h6">Request history</h3><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Requested</th><th>Change</th><th>State</th><th>Sealed rate</th></tr></thead><tbody>@foreach (var item in _dashboard.History) { <tr><td>@item.RequestedAtUtc.ToLocalTime().ToString("g")</td><td>@RequestChange(item)</td><td><div>@item.State</div>@if (FailureExplanation(item) is string failure) { <div class="small text-danger">@failure</div> }</td><td>@Money(item.SealedHourlyGbp)/hour</td></tr> }</tbody></table></div></div> }
 }
 </div>
 
@@ -45,6 +65,9 @@ else if (_dashboard is not null)
     private DatabaseCapacityDashboard? _dashboard;
     private CancellationTokenSource? _pollCts;
     private DateTimeOffset? _lastUpdatedAtUtc;
+    private int _selectedMaximumIndex;
+    private long? _selectionSourceMaximumBytes;
+    private DatabaseCapacityProfile? _selectionSourceProfile;
 
     protected override async Task OnInitializedAsync()
     {
@@ -68,13 +91,14 @@ else if (_dashboard is not null)
         try
         {
             _dashboard = await CapacityService.GetDashboardAsync(user);
+            SynchronizeMaximumSelection();
             _lastUpdatedAtUtc = DateTimeOffset.UtcNow;
         }
         catch
         {
             _error = _dashboard?.ActiveRequest is
                 { State: DatabaseCapacityRequestState.Queued or DatabaseCapacityRequestState.Scaling or DatabaseCapacityRequestState.Verifying } request
-                ? $"{request.TargetProfile} profile change is in progress. Brief database connection interruptions are expected while Azure applies the change."
+                ? $"{request.TargetProfile} capacity change is in progress. Brief database connection interruptions are expected while Azure applies the change."
                 : "Database capacity status is temporarily unavailable.";
         }
         finally
@@ -98,6 +122,32 @@ else if (_dashboard is not null)
         {
             _error = ex.Message;
         }
+    }
+
+    private async Task RequestSelectedCapacityAsync()
+    {
+        try
+        {
+            var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            await CapacityService.RequestAsync(user, DatabaseCapacityProfile.S0, SelectedMaximumGb);
+            await LoadAsync(user);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void SynchronizeMaximumSelection()
+    {
+        var current = _dashboard?.Provider.MaximumBytes;
+        var profile = _dashboard?.Provider.CurrentProfile;
+        if (current is null || profile is null
+            || (current == _selectionSourceMaximumBytes && profile == _selectionSourceProfile)) return;
+        var currentGb = (int)Math.Ceiling(DatabaseCapacityLimits.ToGb(current.Value));
+        _selectedMaximumIndex = FindSizeIndex(Math.Max(currentGb, MinimumSafeMaximumGb));
+        _selectionSourceMaximumBytes = current;
+        _selectionSourceProfile = profile;
     }
 
     private void UpdatePolling()
@@ -145,16 +195,69 @@ else if (_dashboard is not null)
     private string ActiveRequestDetail => _dashboard!.ActiveRequest!.State switch
     {
         DatabaseCapacityRequestState.Queued => "Request accepted; waiting for the capacity worker.",
-        DatabaseCapacityRequestState.Scaling => "Azure is applying the requested database profile.",
-        DatabaseCapacityRequestState.Verifying => "Azure has applied the change; verifying SQL health and the effective profile.",
+        DatabaseCapacityRequestState.Scaling => "Azure is applying the requested database capacity.",
+        DatabaseCapacityRequestState.Verifying => "Azure has applied the change; verifying SQL health, profile and size limit.",
         _ => "Refreshing operation status."
     };
+
+    private string ActiveRequestLabel => _dashboard!.ActiveRequest is { TargetMaximumBytes: long bytes } request
+        ? $"{request.TargetProfile} / {DatabaseCapacityLimits.ToGb(bytes):0.##} GB"
+        : _dashboard.ActiveRequest!.TargetProfile.ToString();
 
     private string LiveStatusText => _dashboard?.ActiveRequest is not null
         ? "Live updates on"
         : _lastUpdatedAtUtc is null ? "" : $"Updated {_lastUpdatedAtUtc.Value.ToLocalTime():T}";
     private string HealthText => _dashboard!.IsStale(DateTimeOffset.UtcNow) ? "Stale" : _dashboard.Database.Health.ToString();
     private string OperationText => _dashboard!.ActiveRequest?.State.ToString() ?? _dashboard.Provider.OperationState.ToString();
+    private int MinimumSafeMaximumGb => Math.Max(DatabaseCapacityLimits.S0MinimumGb,
+        (int)Math.Ceiling(Math.Max(_dashboard!.Database.UsedGb, _dashboard.Database.AllocatedGb)));
+    private int MinimumSafeMaximumIndex => FindSizeIndex(MinimumSafeMaximumGb);
+    private int SelectedMaximumGb => DatabaseCapacityLimits.S0MaximumSizeOptionsGb[_selectedMaximumIndex];
+    private bool CanSubmitSelectedCapacity => _dashboard?.Provider is { CurrentProfile: not null } provider
+        && SelectedMaximumGb >= MinimumSafeMaximumGb
+        && (provider.CurrentProfile == DatabaseCapacityProfile.Basic
+            || provider.MaximumBytes is long current
+                && DatabaseCapacityLimits.ToBytes(SelectedMaximumGb) != current);
+    private string SelectedCapacityAction => _dashboard?.Provider.CurrentProfile == DatabaseCapacityProfile.Basic
+        ? $"Scale to S0 at {SelectedMaximumGb} GB"
+        : $"Apply {SelectedMaximumGb} GB limit";
+    private static int FindSizeIndex(int minimumGb)
+    {
+        for (var index = 0; index < DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count; index++)
+            if (DatabaseCapacityLimits.S0MaximumSizeOptionsGb[index] >= minimumGb) return index;
+        return DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count - 1;
+    }
+    private static string? FailureExplanation(CapacityRequest request)
+    {
+        if (request.State is not (DatabaseCapacityRequestState.Failed
+            or DatabaseCapacityRequestState.ReconciliationRequired)) return null;
+        if (request.FailureCode == "ProviderRejected"
+            && request.TargetProfile == DatabaseCapacityProfile.S0
+            && request.TargetMaximumBytes is long bytes
+            && !DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Contains(
+                (int)DatabaseCapacityLimits.ToGb(bytes)))
+            return "Azure rejected an unsupported S0 size. Choose a limit offered by the slider.";
+        return request.FailureCode switch
+        {
+            "ProviderRejected" => "Azure rejected the requested capacity change.",
+            "ProviderResponseAmbiguous" => "Azure's response was interrupted; operator reconciliation is required.",
+            "ProviderTimedOut" => "Azure did not reach a verifiable terminal state before the safety deadline.",
+            "VerificationTimedOut" => "Azure completed, but SQL health and capacity could not be verified in time.",
+            "ProtectedOperationActive" => "The request was stopped because protected work became active before submission.",
+            null => "The capacity change did not complete.",
+            _ => $"Capacity change failed ({request.FailureCode})."
+        };
+    }
+    private static string RequestChange(CapacityRequest request)
+    {
+        var profile = request.PreviousProfile == request.TargetProfile
+            ? request.TargetProfile.ToString()
+            : $"{request.PreviousProfile} → {request.TargetProfile}";
+        if (request.PreviousMaximumBytes is not long previous || request.TargetMaximumBytes is not long target)
+            return profile;
+        var sizes = $"{DatabaseCapacityLimits.ToGb(previous):0.##} → {DatabaseCapacityLimits.ToGb(target):0.##} GB";
+        return request.PreviousProfile == request.TargetProfile ? $"{profile}: {sizes}" : $"{profile} ({sizes})";
+    }
     private static string Gb(decimal value) => $"{value:0.00} GB";
     private static string Money(decimal value) => $"£{value:0.0000}";
 

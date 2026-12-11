@@ -214,18 +214,21 @@
                     <span class="tc-tree-label @(_selected == ManagerNode.Host ? "tc-tree-label-selected" : "")">Email Host</span>
                 </button>
 
-                <div class="mt-2 ps-0">
-                    <div class="text-uppercase small text-muted px-2" style="letter-spacing:0.06em;">Infrastructure</div>
-                </div>
+                @if (ShowDatabaseCapacity)
+                {
+                    <div class="mt-2 ps-0">
+                        <div class="text-uppercase small text-muted px-2" style="letter-spacing:0.06em;">Infrastructure</div>
+                    </div>
 
-                <button type="button"
-                        class="btn btn-link text-start w-100 tc-tree-row"
-                        @onclick="() => SelectPlaceholderAsync(ManagerNode.CapacityAzure)"
-                        @onpointerdown="() => SetPressTarget(ManagerNode.CapacityAzure)">
-                    <span class="tc-tree-expander" aria-hidden="true"><i class="bi bi-dot"></i></span>
-                    <i class="bi bi-database-gear me-2 tc-tree-icon" aria-hidden="true"></i>
-                    <span class="tc-tree-label @(_selected == ManagerNode.CapacityAzure ? "tc-tree-label-selected" : "")">Capacity &amp; Azure</span>
-                </button>
+                    <button type="button"
+                            class="btn btn-link text-start w-100 tc-tree-row"
+                            @onclick="() => SelectPlaceholderAsync(ManagerNode.CapacityAzure)"
+                            @onpointerdown="() => SetPressTarget(ManagerNode.CapacityAzure)">
+                        <span class="tc-tree-expander" aria-hidden="true"><i class="bi bi-dot"></i></span>
+                        <i class="bi bi-database-gear me-2 tc-tree-icon" aria-hidden="true"></i>
+                        <span class="tc-tree-label @(_selected == ManagerNode.CapacityAzure ? "tc-tree-label-selected" : "")">Capacity &amp; Azure</span>
+                    </button>
+                }
 
                 <div class="mt-2 ps-0">
                     <div class="text-uppercase small text-muted px-2" style="letter-spacing:0.06em;">Tax</div>
@@ -463,6 +466,7 @@
 
     [Parameter] public string RootLabel { get; set; } = "Business";
     [Parameter] public bool IsMobile { get; set; }
+    [Parameter] public bool ShowDatabaseCapacity { get; set; }
 
     [Parameter] public ManagerNode InitialSelectedNode { get; set; } = ManagerNode.Root;
     [Parameter] public string? InitialContentType { get; set; }

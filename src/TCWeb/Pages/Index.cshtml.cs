@@ -21,6 +21,7 @@ namespace TradeControl.Web.Pages
         readonly IConfiguration Configuration;
         readonly IExecutionRuntimeState ExecutionRuntimeState;
         readonly IDatabaseCapacityService DatabaseCapacityService;
+        readonly IDatabaseCapacityProvider DatabaseCapacityProvider;
 
         [BindProperty]
         public App_vwIdentity App_Identity { get; set; }
@@ -43,15 +44,18 @@ namespace TradeControl.Web.Pages
 
         public string MaintenanceExecutionCode { get; set; }
         public DatabaseCapacityDashboard DatabaseCapacity { get; private set; }
-        public bool ShowDatabaseCapacity => User.IsInRole(Constants.AdministratorsRole);
+        public bool ShowDatabaseCapacity => User.IsInRole(Constants.AdministratorsRole)
+            && DatabaseCapacityProvider.SupportsScaling;
 
         public IndexModel(NodeContext context, IConfiguration configuration,
             IExecutionRuntimeState executionRuntimeState,
-            IDatabaseCapacityService databaseCapacityService) : base(context)
+            IDatabaseCapacityService databaseCapacityService,
+            IDatabaseCapacityProvider databaseCapacityProvider) : base(context)
         {
             Configuration = configuration;
             ExecutionRuntimeState = executionRuntimeState;
             DatabaseCapacityService = databaseCapacityService;
+            DatabaseCapacityProvider = databaseCapacityProvider;
         }
 
         public async Task<IActionResult> OnGetAsync()

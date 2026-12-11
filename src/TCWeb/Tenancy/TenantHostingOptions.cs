@@ -12,7 +12,7 @@ public sealed class TenantHostingOptions
     public string CatalogueConnectionStringName { get; set; } = "TenantCatalogue";
     public string TenantConnectionStringTemplateName { get; set; } = "TenantDatabaseTemplate";
     public string CatalogueEnvironmentName { get; set; } = string.Empty;
-    public int CatalogueSchemaVersion { get; set; } = 3;
+    public int CatalogueSchemaVersion { get; set; } = 5;
     public List<string> SupportedTenantSchemaVersions { get; set; } = [];
     public string? DefaultTenantReference { get; set; }
     public string DefaultConnectionStringName { get; set; } = "TCNodeContext";

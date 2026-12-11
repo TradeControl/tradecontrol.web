@@ -97,7 +97,7 @@ namespace TradeControl.Web.Data
                     return "default";
 
                 string? themeCode = await _context.Usr_tbUsers
-                    .Where(u => u.UserId == internalUserId && u.IsEnabled == 1)
+                    .Where(u => u.UserId == internalUserId && u.IsEnabled != 0)
                     .Select(u => u.ThemeCode)
                     .FirstOrDefaultAsync();
 
@@ -113,7 +113,7 @@ namespace TradeControl.Web.Data
         /// <summary>
         /// Persists a new theme setting for the user context into Usr.tbUser.
         /// </summary>
-        public async Task<bool> UpdateUserThemeCode(string aspnetId, string newThemeCode)
+        public async Task<bool> UpdateUserThemeCode(string aspnetId, string? newThemeCode)
         {
             try
             {

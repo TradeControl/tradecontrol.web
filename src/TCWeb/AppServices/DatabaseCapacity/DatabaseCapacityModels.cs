@@ -11,6 +11,24 @@ public enum DatabaseCapacityRequestState : byte
 public enum DatabaseHealthState : byte { Healthy = 0, Attention = 1, Unavailable = 2 }
 public enum ProviderOperationState : byte { Ready = 0, InProgress = 1, Succeeded = 2, Failed = 3, Unknown = 4 }
 
+public static class DatabaseCapacityLimits
+{
+    public const long BytesPerGb = 1024L * 1024 * 1024;
+    public const long BasicMaximumBytes = 2L * BytesPerGb;
+    public const int S0MinimumGb = 2;
+    public const int S0MaximumGb = 250;
+    public static readonly IReadOnlyList<int> S0MaximumSizeOptionsGb =
+        [2, 5, 10, 20, 30, 40, 50, 100, 150, 200, 250];
+
+    public static decimal ToGb(long bytes) => bytes / (decimal)BytesPerGb;
+    public static long ToBytes(int gigabytes) => gigabytes * BytesPerGb;
+}
+
+public sealed record DatabaseCapacityTarget(DatabaseCapacityProfile Profile, long MaximumBytes)
+{
+    public decimal MaximumGb => DatabaseCapacityLimits.ToGb(MaximumBytes);
+}
+
 public sealed record DatabaseInformation(
     decimal UsedGb, decimal AllocatedGb, decimal MaximumGb, DatabaseHealthState Health,
     DateTimeOffset MeasuredAtUtc, string? AttentionReason = null)
@@ -21,7 +39,8 @@ public sealed record DatabaseInformation(
 
 public sealed record CapacityRate(
     DatabaseCapacityProfile Profile, decimal DailyGbp, DateOnly EffectiveDate,
-    string Source = "Configured Azure planning snapshot")
+    string Source = "Configured Azure planning snapshot", string Region = "UK South",
+    string Currency = "GBP")
 {
     public decimal HourlyGbp => DailyGbp / 24m;
     public decimal MonthlyGbp => DailyGbp * 365.25m / 12m;
@@ -29,21 +48,45 @@ public sealed record CapacityRate(
 
 public sealed record ProviderCapacityStatus(
     bool IsManaged, bool SupportsScaling, DatabaseCapacityProfile? CurrentProfile,
-    ProviderOperationState OperationState, DateTimeOffset ObservedAtUtc,
+    long? MaximumBytes, ProviderOperationState OperationState, DateTimeOffset ObservedAtUtc,
     IReadOnlyList<CapacityRate> Rates, string CapabilityMessage);
 
 public sealed record CapacityRequest(
     Guid RequestId, DatabaseCapacityProfile PreviousProfile, DatabaseCapacityProfile TargetProfile,
+    long? PreviousMaximumBytes, long? TargetMaximumBytes,
     DatabaseCapacityRequestState State, DateTimeOffset RequestedAtUtc, DateTimeOffset UpdatedAtUtc,
     decimal SealedHourlyGbp, DateOnly RateEffectiveDate, string RateSource,
-    string? FailureCode = null);
+    string RateRegion = "UK South", string RateCurrency = "GBP", string? FailureCode = null,
+    DateTimeOffset? ProviderStartedAtUtc = null);
+
+public sealed record CapacityEffectivePeriod(
+    Guid PeriodId, Guid? SourceRequestId, DatabaseCapacityProfile Profile, long MaximumBytes,
+    DateTimeOffset EffectiveFromUtc, DateTimeOffset? EffectiveToUtc, decimal HourlyGbp,
+    DateOnly RateEffectiveDate, string RateSource, string RateRegion, string RateCurrency)
+{
+    public decimal HoursAt(DateTimeOffset asOfUtc) =>
+        Math.Max(0m, (decimal)((EffectiveToUtc ?? asOfUtc) - EffectiveFromUtc).TotalHours);
+    public decimal ShadowCostAt(DateTimeOffset asOfUtc) => HoursAt(asOfUtc) * HourlyGbp;
+}
+
+public sealed record CapacityShadowLedger(
+    DateTimeOffset? TrackedFromUtc, DateTimeOffset AsOfUtc, decimal ProfileHours,
+    decimal ShadowCostGbp, IReadOnlyList<CapacityEffectivePeriod> Periods)
+{
+    public static CapacityShadowLedger From(IReadOnlyList<CapacityEffectivePeriod> periods,
+        DateTimeOffset asOfUtc) => new(periods.Count == 0 ? null : periods.Min(x => x.EffectiveFromUtc),
+            asOfUtc, periods.Sum(x => x.HoursAt(asOfUtc)),
+            periods.Sum(x => x.ShadowCostAt(asOfUtc)), periods);
+}
 
 public sealed record DatabaseCapacityDashboard(
     DatabaseInformation Database, ProviderCapacityStatus Provider,
     bool BasicEligible, string BasicEligibilityReason,
-    CapacityRequest? ActiveRequest, IReadOnlyList<CapacityRequest> History)
+    CapacityRequest? ActiveRequest, IReadOnlyList<CapacityRequest> History,
+    CapacityShadowLedger ShadowLedger, bool IsFallback = false)
 {
-    public bool IsStale(DateTimeOffset now) => now - Database.MeasuredAtUtc > TimeSpan.FromMinutes(15);
+    public bool IsStale(DateTimeOffset now) => IsFallback
+        || now - Database.MeasuredAtUtc > TimeSpan.FromMinutes(15);
 }
 
 public interface IDatabaseInformationReader
@@ -55,18 +98,25 @@ public interface IDatabaseCapacityProvider
 {
     bool SupportsScaling { get; }
     Task<ProviderCapacityStatus> GetStatusAsync(CancellationToken cancellationToken = default);
-    Task<string> BeginScaleAsync(DatabaseCapacityProfile target, CancellationToken cancellationToken = default);
-    Task<ProviderOperationState> PollAsync(string operationReference, DatabaseCapacityProfile target,
+    Task<string> BeginScaleAsync(DatabaseCapacityTarget target, CancellationToken cancellationToken = default);
+    Task<ProviderOperationState> PollAsync(string operationReference, DatabaseCapacityTarget target,
         CancellationToken cancellationToken = default);
 }
 
 public interface IDatabaseCapacityRequestStore
 {
-    Task<CapacityRequest> EnqueueAsync(DatabaseCapacityProfile previous, DatabaseCapacityProfile target,
-        CapacityRate rate, string requestedBy, CancellationToken cancellationToken = default);
+    Task<CapacityRequest> EnqueueAsync(DatabaseCapacityTarget previous, DatabaseCapacityTarget target,
+        CapacityRate previousRate, CapacityRate targetRate, string requestedBy,
+        CancellationToken cancellationToken = default);
+    Task EnsureEffectivePeriodAsync(DatabaseCapacityTarget current, CapacityRate rate,
+        DateTimeOffset observedAtUtc, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<CapacityEffectivePeriod>> ListEffectivePeriodsAsync(
+        CancellationToken cancellationToken = default);
     Task<CapacityRequest?> GetActiveAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CapacityRequest>> ListAsync(int count, CancellationToken cancellationToken = default);
     Task<CapacityRequest?> TryClaimAsync(CancellationToken cancellationToken = default);
+    Task MarkSubmittingAsync(Guid requestId, CancellationToken cancellationToken = default);
+    Task ResetSubmittingAsync(Guid requestId, CancellationToken cancellationToken = default);
     Task SetOperationAsync(Guid requestId, string operationReference, CancellationToken cancellationToken = default);
     Task<string?> GetOperationAsync(Guid requestId, CancellationToken cancellationToken = default);
     Task TransitionAsync(Guid requestId, DatabaseCapacityRequestState expected,
@@ -79,5 +129,8 @@ public interface IDatabaseCapacityService
     Task<DatabaseCapacityDashboard> GetDashboardAsync(ClaimsPrincipal principal,
         CancellationToken cancellationToken = default);
     Task<CapacityRequest> RequestAsync(ClaimsPrincipal principal, DatabaseCapacityProfile target,
+        int? maximumGb = null,
+        CancellationToken cancellationToken = default);
+    Task<CapacityRequest> RequestMaximumAsync(ClaimsPrincipal principal, int maximumGb,
         CancellationToken cancellationToken = default);
 }

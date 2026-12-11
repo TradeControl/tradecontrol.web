@@ -27,30 +27,32 @@ else
     <div class="mt-5 tc-align-header">
         @if (Model.ShowDatabaseCapacity)
         {
-            <div class="tc-section mb-3">
-                <h2 class="h6">Database capacity</h2>
-                @if (Model.DatabaseCapacity is null)
-                {
-                    <div class="text-warning">Capacity status unavailable</div>
-                }
-                else
-                {
-                    var capacity = Model.DatabaseCapacity;
-                    <dl class="row small mb-0">
-                        <dt class="col-sm-3">Database</dt><dd class="col-sm-9">@(capacity.IsStale(DateTimeOffset.UtcNow) ? "Stale" : capacity.Database.Health.ToString())</dd>
-                        <dt class="col-sm-3">Capacity profile</dt><dd class="col-sm-9">@(capacity.Provider.CurrentProfile?.ToString() ?? capacity.Provider.CapabilityMessage)</dd>
-                        <dt class="col-sm-3">Data used</dt><dd class="col-sm-9">@capacity.Database.UsedGb.ToString("0.00") / @capacity.Database.MaximumGb.ToString("0.00") GB</dd>
-                        <dt class="col-sm-3">Capacity operation</dt><dd class="col-sm-9">@(capacity.ActiveRequest?.State.ToString() ?? "Ready")</dd>
-                        @if (capacity.Provider.CurrentProfile is not null)
-                        {
-                            var rate = capacity.Provider.Rates.SingleOrDefault(item => item.Profile == capacity.Provider.CurrentProfile);
-                            <dt class="col-sm-3">Direct DB estimate</dt><dd class="col-sm-9">@(rate is null ? "Unavailable" : $"£{rate.MonthlyGbp:0.00}/month at current planning rate")</dd>
-                        }
-                        <dt class="col-sm-3">Last checked</dt><dd class="col-sm-9">@capacity.Database.MeasuredAtUtc.ToLocalTime().ToString("g")</dd>
-                    </dl>
-                    <a class="btn btn-outline-primary btn-sm mt-2" href="/Admin/Manager/Index?node=CapacityAzure">Open Capacity &amp; Azure</a>
-                }
-            </div>
+            <details class="tc-section mb-3">
+                <summary class="h6 mb-0">Database capacity</summary>
+                <div class="mt-3">
+                    @if (Model.DatabaseCapacity is null)
+                    {
+                        <div class="text-warning">Capacity status unavailable</div>
+                    }
+                    else
+                    {
+                        var capacity = Model.DatabaseCapacity;
+                        <dl class="row small mb-0">
+                            <dt class="col-sm-3">Database</dt><dd class="col-sm-9">@(capacity.IsStale(DateTimeOffset.UtcNow) ? "Stale" : capacity.Database.Health.ToString())</dd>
+                            <dt class="col-sm-3">Capacity profile</dt><dd class="col-sm-9">@(capacity.Provider.CurrentProfile?.ToString() ?? capacity.Provider.CapabilityMessage)</dd>
+                            <dt class="col-sm-3">Data used</dt><dd class="col-sm-9">@capacity.Database.UsedGb.ToString("0.00") / @capacity.Database.MaximumGb.ToString("0.00") GB</dd>
+                            <dt class="col-sm-3">Capacity operation</dt><dd class="col-sm-9">@(capacity.ActiveRequest?.State.ToString() ?? "Ready")</dd>
+                            @if (capacity.Provider.CurrentProfile is not null)
+                            {
+                                var rate = capacity.Provider.Rates.SingleOrDefault(item => item.Profile == capacity.Provider.CurrentProfile);
+                                <dt class="col-sm-3">Direct DB estimate</dt><dd class="col-sm-9">@(rate is null ? "Unavailable" : $"£{rate.MonthlyGbp:0.00}/month at current planning rate")</dd>
+                            }
+                            <dt class="col-sm-3">Last checked</dt><dd class="col-sm-9">@capacity.Database.MeasuredAtUtc.ToLocalTime().ToString("g")</dd>
+                        </dl>
+                        <a class="btn btn-outline-primary btn-sm mt-2" href="/Admin/Manager/Index?node=CapacityAzure">Open Capacity &amp; Azure</a>
+                    }
+                </div>
+            </details>
         }
         <div class="tc-section">
             <dl class="row">

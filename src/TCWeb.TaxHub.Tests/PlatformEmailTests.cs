@@ -111,12 +111,39 @@ internal static class PlatformEmailTests
         Assert(usersPanel.Contains(
                 "settings.HasMailHost || PlatformEmailSender.IsConfigured",
                 StringComparison.Ordinal)
-               && usersPanel.Contains("Active email route configured", StringComparison.Ordinal),
+               && usersPanel.Contains("Email route:", StringComparison.Ordinal)
+               && usersPanel.Contains("Registration ready", StringComparison.Ordinal),
             "Registration readiness does not recognise the platform email route.");
         Assert(usersPanel.Contains(".Select(item => new RegistrationRow", StringComparison.Ordinal)
                && usersPanel.Contains("EmailAddress = item.EmailAddress ?? string.Empty", StringComparison.Ordinal)
                && usersPanel.Contains("UserName = item.UserName ?? string.Empty", StringComparison.Ordinal),
             "The User panel does not coalesce nullable registration-view fields in its SQL projection.");
+        Assert(usersPanel.Contains("Subject_tbReals", StringComparison.Ordinal)
+               && !usersPanel.Contains("SubjectTypeCodeNavigation.SubjectType == \"Employee\"", StringComparison.Ordinal)
+               && usersPanel.Contains("AddRealChildAsync(businessSubjectCode, _editor.UserName)", StringComparison.Ordinal)
+               && usersPanel.Contains("employee.SubjectCodeNavigation.EmailAddress = registrationEmail", StringComparison.Ordinal)
+               && !usersPanel.Contains("employee.EmailAddress = registrationEmail", StringComparison.Ordinal)
+               && usersPanel.Contains("BeginTransactionAsync()", StringComparison.Ordinal),
+            "User profile creation does not clone the configured default real subject and store the registration email as its main business email without changing the personal email.");
+        Assert(usersPanel.Contains("This email address is already associated with another employee.", StringComparison.Ordinal)
+               && usersPanel.Contains("The selected employee is already associated with another login.", StringComparison.Ordinal)
+               && usersPanel.Contains("row.Stage = RegistrationStage.NeedsAttention", StringComparison.Ordinal),
+            "The User panel does not guard or report incomplete and conflicting employee associations.");
+        Assert(usersPanel.Contains("private bool _showWorkflowHelp;", StringComparison.Ordinal)
+               && usersPanel.Contains("aria-expanded=\"@_showWorkflowHelp\"", StringComparison.Ordinal)
+               && usersPanel.Contains("How registration works", StringComparison.Ordinal)
+               && usersPanel.Contains("@if (!_registrationReady)", StringComparison.Ordinal)
+               && usersPanel.Contains("flex:0 0 36%; min-width:21rem", StringComparison.Ordinal)
+               && usersPanel.Contains("width:min(18rem, 100%)", StringComparison.Ordinal)
+               && usersPanel.Contains("col-12 col-sm-6 col-xl-3", StringComparison.Ordinal)
+               && usersPanel.Contains("private RenderFragment RenderMobile()", StringComparison.Ordinal),
+            "The User panel does not keep guidance compact while prioritising the registration workspace.");
+
+        var profile = File.ReadAllText(Path.Combine(
+            root, "src", "TCWeb", "Data", "Profile.cs"));
+        Assert(profile.Contains("u.UserId == internalUserId && u.IsEnabled != 0", StringComparison.Ordinal)
+               && !profile.Contains("u.UserId == internalUserId && u.IsEnabled == 1", StringComparison.Ordinal),
+            "Theme lookup does not recognise the nonzero enabled-state convention used by new user profiles.");
 
         var registrationModel = File.ReadAllText(Path.Combine(
             root, "src", "TCWeb", "Models", "AspNet_UserRegistration.cs"));

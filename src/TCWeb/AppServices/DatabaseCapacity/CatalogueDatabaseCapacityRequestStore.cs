@@ -27,20 +27,33 @@ public sealed class CatalogueDatabaseCapacityRequestStore : IDatabaseCapacityReq
             "TradeControl.DatabaseCapacity.ProviderOperation.v1");
     }
 
-    public async Task<CapacityRequest> EnqueueAsync(DatabaseCapacityProfile previous,
-        DatabaseCapacityProfile target, CapacityRate rate, string requestedBy,
+    public async Task<CapacityRequest> EnqueueAsync(DatabaseCapacityTarget previous,
+        DatabaseCapacityTarget target, CapacityRate previousRate, CapacityRate targetRate, string requestedBy,
         CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(requestedBy, out var requestedByObjectId))
             throw new InvalidOperationException("An opaque authenticated user identifier is required.");
         var id = Guid.NewGuid();
+        var baselinePeriodId = Guid.NewGuid();
         await ExecuteAsync("""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
+            DECLARE @requestedAt datetime2(3) = SYSUTCDATETIME();
+            IF NOT EXISTS (SELECT 1 FROM Catalogue.DatabaseCapacityEffectivePeriod WITH (UPDLOCK, HOLDLOCK)
+                           WHERE TenantReference = @tenant AND EffectiveToUtc IS NULL)
+                INSERT Catalogue.DatabaseCapacityEffectivePeriod
+                  (PeriodId, TenantReference, SourceRequestId, ProfileCode, MaximumBytes,
+                   EffectiveFromUtc, HourlyGbp, RateEffectiveDate, RateSource, RateRegion, RateCurrency)
+                VALUES (@baselinePeriodId, @tenant, NULL, @previous, @previousMaximum,
+                        @requestedAt, @previousRate, @previousDate, @previousSource,
+                        @previousRegion, @previousCurrency);
             INSERT Catalogue.DatabaseCapacityRequest
-              (RequestId, TenantReference, PreviousProfile, TargetProfile, RequestState,
-               RequestedByObjectId, SealedHourlyGbp, RateEffectiveDate, RateSource)
-            VALUES (@id, @tenant, @previous, @target, 'Queued', @by, @rate, @date, @source);
+              (RequestId, TenantReference, PreviousProfile, TargetProfile,
+               PreviousMaximumBytes, TargetMaximumBytes, RequestState,
+               RequestedByObjectId, RequestedAtUtc, UpdatedAtUtc, SealedHourlyGbp,
+               RateEffectiveDate, RateSource, RateRegion, RateCurrency)
+            VALUES (@id, @tenant, @previous, @target, @previousMaximum, @targetMaximum,
+                    'Queued', @by, @requestedAt, @requestedAt, @rate, @date, @source, @region, @currency);
             INSERT Catalogue.DatabaseCapacityActiveRequest (TenantReference, RequestId)
             VALUES (@tenant, @id);
             INSERT Catalogue.DatabaseCapacityTransition (RequestId, TransitionNumber, RequestState)
@@ -49,12 +62,69 @@ public sealed class CatalogueDatabaseCapacityRequestStore : IDatabaseCapacityReq
             """, command =>
         {
             Add(command, "@id", id); Add(command, "@tenant", TenantReference);
-            Add(command, "@previous", Profile(previous)); Add(command, "@target", Profile(target));
-            Add(command, "@by", requestedByObjectId); Add(command, "@rate", rate.HourlyGbp);
-            Add(command, "@date", rate.EffectiveDate.ToDateTime(TimeOnly.MinValue)); Add(command, "@source", rate.Source);
+            Add(command, "@baselinePeriodId", baselinePeriodId);
+            Add(command, "@previous", Profile(previous.Profile)); Add(command, "@target", Profile(target.Profile));
+            Add(command, "@previousMaximum", previous.MaximumBytes);
+            Add(command, "@targetMaximum", target.MaximumBytes);
+            Add(command, "@previousRate", previousRate.HourlyGbp);
+            Add(command, "@previousDate", previousRate.EffectiveDate.ToDateTime(TimeOnly.MinValue));
+            Add(command, "@previousSource", previousRate.Source); Add(command, "@previousRegion", previousRate.Region);
+            Add(command, "@previousCurrency", previousRate.Currency);
+            Add(command, "@by", requestedByObjectId); Add(command, "@rate", targetRate.HourlyGbp);
+            Add(command, "@date", targetRate.EffectiveDate.ToDateTime(TimeOnly.MinValue));
+            Add(command, "@source", targetRate.Source); Add(command, "@region", targetRate.Region);
+            Add(command, "@currency", targetRate.Currency);
         }, cancellationToken);
         return (await ReadOneAsync("WHERE RequestId = @id AND TenantReference = @tenant",
             command => Add(command, "@id", id), cancellationToken))!;
+    }
+
+    public Task EnsureEffectivePeriodAsync(DatabaseCapacityTarget current, CapacityRate rate,
+        DateTimeOffset observedAtUtc, CancellationToken cancellationToken = default) => ExecuteAsync("""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @open uniqueidentifier, @profile varchar(16), @maximum bigint;
+            SELECT @open = PeriodId, @profile = ProfileCode, @maximum = MaximumBytes
+            FROM Catalogue.DatabaseCapacityEffectivePeriod WITH (UPDLOCK, HOLDLOCK)
+            WHERE TenantReference = @tenant AND EffectiveToUtc IS NULL;
+            IF @open IS NULL OR @profile <> @profileCode OR @maximum <> @maximumBytes
+            BEGIN
+                UPDATE Catalogue.DatabaseCapacityEffectivePeriod
+                SET EffectiveToUtc = @observed
+                WHERE PeriodId = @open AND EffectiveToUtc IS NULL;
+                INSERT Catalogue.DatabaseCapacityEffectivePeriod
+                  (PeriodId, TenantReference, SourceRequestId, ProfileCode, MaximumBytes,
+                   EffectiveFromUtc, HourlyGbp, RateEffectiveDate, RateSource, RateRegion, RateCurrency)
+                VALUES (@periodId, @tenant, NULL, @profileCode, @maximumBytes,
+                        @observed, @rate, @date, @source, @region, @currency);
+            END;
+            COMMIT TRANSACTION;
+            """, command =>
+        {
+            Add(command, "@tenant", TenantReference); Add(command, "@periodId", Guid.NewGuid());
+            Add(command, "@profileCode", Profile(current.Profile)); Add(command, "@maximumBytes", current.MaximumBytes);
+            Add(command, "@observed", observedAtUtc.UtcDateTime); Add(command, "@rate", rate.HourlyGbp);
+            Add(command, "@date", rate.EffectiveDate.ToDateTime(TimeOnly.MinValue)); Add(command, "@source", rate.Source);
+            Add(command, "@region", rate.Region); Add(command, "@currency", rate.Currency);
+        }, cancellationToken);
+
+    public async Task<IReadOnlyList<CapacityEffectivePeriod>> ListEffectivePeriodsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var values = new List<CapacityEffectivePeriod>();
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT PeriodId, SourceRequestId, ProfileCode, MaximumBytes, EffectiveFromUtc,
+                   EffectiveToUtc, HourlyGbp, RateEffectiveDate, RateSource, RateRegion, RateCurrency
+            FROM Catalogue.DatabaseCapacityEffectivePeriod
+            WHERE TenantReference = @tenant
+            ORDER BY EffectiveFromUtc DESC;
+            """;
+        Add(command, "@tenant", TenantReference);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) values.Add(ReadPeriod(reader));
+        return values;
     }
 
     public Task<CapacityRequest?> GetActiveAsync(CancellationToken cancellationToken = default) =>
@@ -102,6 +172,24 @@ public sealed class CatalogueDatabaseCapacityRequestStore : IDatabaseCapacityReq
             : await ReadOneAsync("WHERE TenantReference = @tenant AND RequestState IN ('Scaling','Verifying') ORDER BY RequestedAtUtc",
                 null, cancellationToken);
     }
+
+    public Task MarkSubmittingAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+        ExecuteAsync("""
+            UPDATE Catalogue.DatabaseCapacityRequest
+            SET ProviderStartedAtUtc = COALESCE(ProviderStartedAtUtc, SYSUTCDATETIME()),
+                UpdatedAtUtc = SYSUTCDATETIME()
+            WHERE RequestId = @id AND TenantReference = @tenant AND RequestState = 'Scaling';
+            """, command => { Add(command, "@id", requestId); Add(command, "@tenant", TenantReference); },
+            cancellationToken);
+
+    public Task ResetSubmittingAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+        ExecuteAsync("""
+            UPDATE Catalogue.DatabaseCapacityRequest
+            SET ProviderStartedAtUtc = NULL, ProviderOperationPayload = NULL,
+                UpdatedAtUtc = SYSUTCDATETIME()
+            WHERE RequestId = @id AND TenantReference = @tenant AND RequestState = 'Scaling';
+            """, command => { Add(command, "@id", requestId); Add(command, "@tenant", TenantReference); },
+            cancellationToken);
 
     public Task SetOperationAsync(Guid requestId, string operationReference,
         CancellationToken cancellationToken = default)
@@ -161,12 +249,26 @@ public sealed class CatalogueDatabaseCapacityRequestStore : IDatabaseCapacityReq
             DELETE Catalogue.DatabaseCapacityActiveRequest
             WHERE TenantReference = @tenant AND RequestId = @id
               AND @next IN ('Completed','Failed','ReconciliationRequired');
+            IF @next = 'Completed'
+            BEGIN
+                DECLARE @effectiveAt datetime2(3) = SYSUTCDATETIME();
+                UPDATE Catalogue.DatabaseCapacityEffectivePeriod
+                SET EffectiveToUtc = @effectiveAt
+                WHERE TenantReference = @tenant AND EffectiveToUtc IS NULL;
+                INSERT Catalogue.DatabaseCapacityEffectivePeriod
+                  (PeriodId, TenantReference, SourceRequestId, ProfileCode, MaximumBytes,
+                   EffectiveFromUtc, HourlyGbp, RateEffectiveDate, RateSource, RateRegion, RateCurrency)
+                SELECT @periodId, TenantReference, RequestId, TargetProfile, TargetMaximumBytes,
+                       @effectiveAt, SealedHourlyGbp, RateEffectiveDate, RateSource, RateRegion, RateCurrency
+                FROM Catalogue.DatabaseCapacityRequest WHERE RequestId = @id;
+            END;
             COMMIT TRANSACTION;
             """, c =>
         {
             Add(c, "@id", requestId); Add(c, "@tenant", TenantReference);
             Add(c, "@expected", State(expected)); Add(c, "@next", State(next));
             Add(c, "@failure", failureCode ?? (object)DBNull.Value);
+            Add(c, "@periodId", Guid.NewGuid());
         }, cancellationToken);
     }
 
@@ -185,18 +287,28 @@ public sealed class CatalogueDatabaseCapacityRequestStore : IDatabaseCapacityReq
     }
 
     private static string Select(string clause) => $"""
-        SELECT RequestId, PreviousProfile, TargetProfile, RequestState, RequestedAtUtc,
-               UpdatedAtUtc, SealedHourlyGbp, RateEffectiveDate, RateSource, FailureCode
+        SELECT RequestId, PreviousProfile, TargetProfile, PreviousMaximumBytes, TargetMaximumBytes,
+               RequestState, RequestedAtUtc, UpdatedAtUtc, SealedHourlyGbp, RateEffectiveDate,
+               RateSource, RateRegion, RateCurrency, FailureCode, ProviderStartedAtUtc
         FROM Catalogue.DatabaseCapacityRequest {clause};
         """;
 
     private static CapacityRequest Read(System.Data.Common.DbDataReader reader) => new(
         reader.GetGuid(0), ParseProfile(reader.GetString(1)), ParseProfile(reader.GetString(2)),
-        ParseState(reader.GetString(3)),
-        new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)),
-        new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
+        reader.IsDBNull(3) ? null : reader.GetInt64(3), reader.IsDBNull(4) ? null : reader.GetInt64(4),
+        ParseState(reader.GetString(5)),
+        new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc)),
+        new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc)),
+        reader.GetDecimal(8), DateOnly.FromDateTime(reader.GetDateTime(9)), reader.GetString(10),
+        reader.GetString(11), reader.GetString(12), reader.IsDBNull(13) ? null : reader.GetString(13),
+        reader.IsDBNull(14) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(14), DateTimeKind.Utc)));
+
+    private static CapacityEffectivePeriod ReadPeriod(System.Data.Common.DbDataReader reader) => new(
+        reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetGuid(1), ParseProfile(reader.GetString(2)),
+        reader.GetInt64(3), new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)),
+        reader.IsDBNull(5) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
         reader.GetDecimal(6), DateOnly.FromDateTime(reader.GetDateTime(7)), reader.GetString(8),
-        reader.IsDBNull(9) ? null : reader.GetString(9));
+        reader.GetString(9), reader.GetString(10));
 
     private async Task<SqlConnection> OpenAsync(CancellationToken cancellationToken)
     {

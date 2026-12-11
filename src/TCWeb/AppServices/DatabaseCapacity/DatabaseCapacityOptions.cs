@@ -5,6 +5,8 @@ public sealed class DatabaseCapacityOptions
     public const string SectionName = "DatabaseCapacity";
     public decimal BasicSafetyThresholdGb { get; set; } = 1.5m;
     public int WorkerPollSeconds { get; set; } = 10;
+    public int ScalingTimeoutMinutes { get; set; } = 30;
+    public int VerificationTimeoutMinutes { get; set; } = 5;
     public AzureDatabaseCapacityOptions Azure { get; set; } = new();
 }
 
@@ -16,5 +18,7 @@ public sealed class AzureDatabaseCapacityOptions
     public string ApiVersion { get; set; } = "2023-08-01";
     public decimal BasicDailyGbp { get; set; } = 0.1533m;
     public decimal S0DailyGbp { get; set; } = 0.4613m;
+    public string Region { get; set; } = "UK South";
+    public string Currency { get; set; } = "GBP";
     public DateOnly RateEffectiveDate { get; set; } = new(2026, 12, 10);
 }

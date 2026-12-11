@@ -43,6 +43,9 @@ namespace TradeControl.Web.AppServices
                     "Enabled Azure database capacity requires a catalogue connection, endpoint and positive Basic/S0 rates.")
                 .ValidateOnStart();
             services.AddScoped<IDatabaseInformationReader, SqlDatabaseInformationReader>();
+            services.AddScoped<IDatabaseCapacityProtection, DatabaseCapacityProtection>();
+            services.AddSingleton<IDatabaseCapacityDashboardCache, DatabaseCapacityDashboardCache>();
+            services.AddSingleton<DatabaseCapacityRequestCoordinator>();
             services.AddScoped<IDatabaseCapacityService, DatabaseCapacityService>();
             services.AddScoped<DatabaseCapacityRequestProcessor>();
             if (configuration.GetValue<bool>($"{DatabaseCapacityOptions.SectionName}:Azure:Enabled"))

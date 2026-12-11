@@ -29,69 +29,9 @@
         </div>
     }
 
-    <div class="row g-3 mb-3">
-        <div class="col-12 col-xl-7">
-            <div class="border rounded bg-white p-3 h-100">
-                <div class="small text-uppercase text-muted mb-2" style="letter-spacing:0.06em;">Registration Workflow</div>
-                <div class="row g-2 small">
-                    <div class="col-12 col-md-3">
-                        <div class="border rounded p-2 h-100">
-                            <div class="fw-semibold">1. Register</div>
-                            <div class="text-muted">User creates an Identity account with email and password.</div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-3">
-                        <div class="border rounded p-2 h-100">
-                            <div class="fw-semibold">2. Confirm Email</div>
-                            <div class="text-muted">User confirms their email from the registration message.</div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-3">
-                        <div class="border rounded p-2 h-100">
-                            <div class="fw-semibold">3. Create Profile</div>
-                            <div class="text-muted">Administrator creates the internal user profile.</div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-3">
-                        <div class="border rounded p-2 h-100">
-                            <div class="fw-semibold">4. Assign Roles</div>
-                            <div class="text-muted">Administrator or manager grants operational access.</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-xl-5">
-            <div class="border rounded bg-white p-3 h-100">
-                <div class="small text-uppercase text-muted mb-2" style="letter-spacing:0.06em;">Registration Readiness</div>
-                <div class="d-flex flex-column gap-2 small">
-                    <div class="d-flex justify-content-between gap-2">
-                        <span>Active email route configured</span>
-                        <span class="badge @(GetReadinessBadge(_hasEmailDelivery))">@GetReadinessText(_hasEmailDelivery)</span>
-                    </div>
-                    <div class="d-flex justify-content-between gap-2">
-                        <span>Registration confirm template configured</span>
-                        <span class="badge @(GetReadinessBadge(_hasRegistrationConfirmTemplate))">@GetReadinessText(_hasRegistrationConfirmTemplate)</span>
-                    </div>
-                    <div class="d-flex justify-content-between gap-2">
-                        <span>Admin notify template configured</span>
-                        <span class="badge @(GetReadinessBadge(_hasRegistrationAdminNotifyTemplate))">@GetReadinessText(_hasRegistrationAdminNotifyTemplate)</span>
-                    </div>
-                </div>
-
-                @if (!_registrationReady)
-                {
-                    <div class="alert alert-warning py-2 mt-3 mb-0">
-                        Self-service registration is not fully configured. New users may be unable to complete the process.
-                    </div>
-                }
-            </div>
-        </div>
-    </div>
-
-    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
-        <div>
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+        <div class="d-flex flex-wrap align-items-end gap-3 flex-grow-1">
+            <div style="width:min(18rem, 100%);">
             <label class="form-label small text-muted mb-1" for="stageFilter">Registration Stage</label>
             <select id="stageFilter"
                     class="form-select"
@@ -102,8 +42,49 @@
                     <option value="@item.Value">@item.Text</option>
                 }
             </select>
+            </div>
+
+            <div class="small text-muted pb-2">
+                @_registrations.Count registration@(_registrations.Count == 1 ? string.Empty : "s")
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 pb-1">
+            <button type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    aria-expanded="@_showWorkflowHelp"
+                    @onclick="ToggleWorkflowHelp">
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>How registration works
+            </button>
+            <span class="badge @(_registrationReady ? "text-bg-success" : "text-bg-warning")">
+                @(_registrationReady ? "Registration ready" : "Registration needs attention")
+            </span>
         </div>
     </div>
+
+    @if (_showWorkflowHelp)
+    {
+        <div class="border rounded bg-light p-2 mb-2">
+            <div class="row g-2 small">
+                <div class="col-12 col-sm-6 col-xl-3"><strong>1. Register</strong><div class="text-muted">Create the Identity account.</div></div>
+                <div class="col-12 col-sm-6 col-xl-3"><strong>2. Confirm email</strong><div class="text-muted">Verify the registration address.</div></div>
+                <div class="col-12 col-sm-6 col-xl-3"><strong>3. Create profile</strong><div class="text-muted">Link the employee record.</div></div>
+                <div class="col-12 col-sm-6 col-xl-3"><strong>4. Assign roles</strong><div class="text-muted">Grant operational access.</div></div>
+            </div>
+        </div>
+    }
+
+    @if (!_registrationReady)
+    {
+        <div class="alert alert-warning py-2 mb-2" role="alert">
+            <div class="fw-semibold mb-1">Self-service registration needs attention</div>
+            <div class="d-flex flex-wrap gap-3 small">
+                <span>Email route: <strong>@GetReadinessText(_hasEmailDelivery)</strong></span>
+                <span>Confirmation template: <strong>@GetReadinessText(_hasRegistrationConfirmTemplate)</strong></span>
+                <span>Admin notification: <strong>@GetReadinessText(_hasRegistrationAdminNotifyTemplate)</strong></span>
+            </div>
+        </div>
+    }
 
     @if (IsMobile)
     {
@@ -136,6 +117,7 @@
 
     private sealed record FilterOption(string Value, string Text);
     private sealed record CalendarOption(string Value, string Text);
+    private sealed record RealSubjectOption(string SubjectCode, string SubjectName, string EmailAddress);
 
     private sealed class RegistrationRow
     {
@@ -146,7 +128,9 @@
         public bool IsRegistered { get; init; }
         public bool IsAdministrator { get; init; }
         public bool IsManager { get; init; }
-        public RegistrationStage Stage { get; init; }
+        public string EmployeeSubjectCode { get; set; } = string.Empty;
+        public string EmployeeName { get; set; } = string.Empty;
+        public RegistrationStage Stage { get; set; }
     }
 
     private sealed class UserProfileEditorModel
@@ -203,6 +187,7 @@
     ];
 
     private readonly List<CalendarOption> _calendarOptions = [];
+    private readonly List<RealSubjectOption> _employeeOptions = [];
     private readonly List<RegistrationRow> _registrations = [];
 
     private RegistrationRow? _selectedRegistration;
@@ -213,8 +198,10 @@
     private bool _hasRegistrationConfirmTemplate;
     private bool _hasRegistrationAdminNotifyTemplate;
     private bool _registrationReady;
+    private bool _showWorkflowHelp;
     private bool _isAdministrator;
     private bool _isManager;
+    private string _associatedEmployeeName = string.Empty;
     private bool _isLoading;
     private string? _currentIdentityUserId;
     private string? _actionMessage;
@@ -225,6 +212,7 @@
     {
         await LoadAccessStateAsync();
         await LoadCalendarOptionsAsync();
+        await LoadEmployeeOptionsAsync();
         await LoadReadinessAsync();
         await LoadRegistrationsAsync(false);
 
@@ -264,6 +252,23 @@
         _registrationReady = _hasEmailDelivery && _hasRegistrationConfirmTemplate && _hasRegistrationAdminNotifyTemplate;
     }
 
+    private async Task LoadEmployeeOptionsAsync()
+    {
+        _employeeOptions.Clear();
+
+        var employees = await NodeContext.Subject_tbReals
+            .AsNoTracking()
+            .OrderBy(item => item.SubjectCodeNavigation.SubjectName)
+            .ThenBy(item => item.SubjectCode)
+            .Select(item => new RealSubjectOption(
+                item.SubjectCode,
+                item.SubjectCodeNavigation.SubjectName,
+                item.SubjectCodeNavigation.EmailAddress ?? string.Empty))
+            .ToListAsync();
+
+        _employeeOptions.AddRange(employees);
+    }
+
     private async Task LoadRegistrationsAsync(bool preserveSelection)
     {
         _isLoading = true;
@@ -294,7 +299,22 @@
                 })
                 .ToListAsync();
 
-            var mapped = rows
+            var mapped = rows.ToList();
+
+            foreach (var row in mapped.Where(item => item.IsRegistered))
+            {
+                var employee = FindEmployeeByEmail(row.EmailAddress);
+                if (employee is null)
+                {
+                    row.Stage = RegistrationStage.NeedsAttention;
+                    continue;
+                }
+
+                row.EmployeeSubjectCode = employee.SubjectCode;
+                row.EmployeeName = employee.SubjectName;
+            }
+
+            mapped = mapped
                 .OrderBy(item => item.Stage)
                 .ThenBy(item => item.EmailAddress)
                 .ToList();
@@ -337,6 +357,8 @@
         _stageFilter = args.Value?.ToString() ?? string.Empty;
         await LoadRegistrationsAsync(false);
     }
+
+    private void ToggleWorkflowHelp() => _showWorkflowHelp = !_showWorkflowHelp;
 
     private Task SelectRegistrationAsync(string id)
     {
@@ -388,6 +410,9 @@
             var profile = await NodeContext.Usr_tbUsers
                 .AsNoTracking()
                 .SingleOrDefaultAsync(item => item.EmailAddress == registration.EmailAddress);
+
+            var employee = FindEmployeeByEmail(registration.EmailAddress);
+            _associatedEmployeeName = employee?.SubjectName ?? string.Empty;
 
             if (profile is null)
             {
@@ -544,6 +569,75 @@
                 return;
             }
 
+            var registrationEmail = registration.EmailAddress.Trim();
+            var matchingEmployees = await NodeContext.Subject_tbReals
+                .AsNoTracking()
+                .Where(item => item.SubjectCodeNavigation.EmailAddress == registrationEmail)
+                .Select(item => item.SubjectCode)
+                .ToListAsync();
+
+            if (matchingEmployees.Count > 1)
+            {
+                _errorMessage = "This email address is already associated with another employee.";
+                return;
+            }
+
+            await using var transaction = await NodeContext.Database.BeginTransactionAsync();
+
+            var employeeSubjectCode = matchingEmployees.SingleOrDefault();
+            if (string.IsNullOrWhiteSpace(employeeSubjectCode))
+            {
+                var businessSubjectCode = await NodeContext.App_tbOptions
+                    .AsNoTracking()
+                    .Select(item => item.SubjectCode)
+                    .FirstOrDefaultAsync();
+
+                if (string.IsNullOrWhiteSpace(businessSubjectCode))
+                {
+                    _errorMessage = "The default business subject is not configured.";
+                    return;
+                }
+
+                var result = await new Subjects(NodeContext)
+                    .AddRealChildAsync(businessSubjectCode, _editor.UserName);
+
+                if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SelectedSubjectCode))
+                {
+                    _errorMessage = result.Message;
+                    return;
+                }
+
+                employeeSubjectCode = result.SelectedSubjectCode;
+            }
+
+            var employee = await NodeContext.Subject_tbReals
+                .Include(item => item.SubjectCodeNavigation)
+                .SingleOrDefaultAsync(item => item.SubjectCode == employeeSubjectCode);
+
+            if (employee is null)
+            {
+                _errorMessage = "The employee record could not be loaded.";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(employee.SubjectCodeNavigation.EmailAddress)
+                && !string.Equals(employee.SubjectCodeNavigation.EmailAddress, registrationEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                var employeeHasAnotherLogin = await NodeContext.Usr_tbUsers
+                    .AsNoTracking()
+                    .AnyAsync(item => item.EmailAddress == employee.SubjectCodeNavigation.EmailAddress);
+
+                if (employeeHasAnotherLogin)
+                {
+                    _errorMessage = "The selected employee is already associated with another login.";
+                    return;
+                }
+            }
+
+            employee.SubjectCodeNavigation.EmailAddress = registrationEmail;
+            employee.PhoneNumber = _editor.PhoneNumber;
+            employee.MobileNumber = _editor.MobileNumber;
+
             if (_editor.IsExistingProfile)
             {
                 var entity = await NodeContext.Usr_tbUsers
@@ -564,7 +658,6 @@
                 entity.UpdatedBy = await new Profile(NodeContext).UserName(_currentIdentityUserId);
                 entity.UpdatedOn = DateTime.Now;
 
-                await NodeContext.SaveChangesAsync();
             }
             else
             {
@@ -574,11 +667,11 @@
                 {
                     UserId = _editor.UserId,
                     UserName = _editor.UserName,
-                    LogonName = registration.EmailAddress ?? string.Empty,
+                    LogonName = registrationEmail,
                     CalendarCode = _editor.CalendarCode,
                     PhoneNumber = _editor.PhoneNumber,
                     MobileNumber = _editor.MobileNumber,
-                    EmailAddress = registration.EmailAddress,
+                    EmailAddress = registrationEmail,
                     Address = _editor.Address,
                     IsAdministrator = _editor.IsAdministrator,
                     IsEnabled = -1,
@@ -589,8 +682,10 @@
                 };
 
                 NodeContext.Usr_tbUsers.Add(entity);
-                await NodeContext.SaveChangesAsync();
             }
+
+            await NodeContext.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             var user = await UserManager.FindByIdAsync(_editor.RegistrationId);
 
@@ -625,8 +720,11 @@
             }
 
             _actionTone = "success";
-            _actionMessage = _editor.IsExistingProfile ? "User profile updated." : "User profile created.";
+            _actionMessage = _editor.IsExistingProfile
+                ? "User profile and employee association updated."
+                : "User profile and employee record created.";
 
+            await LoadEmployeeOptionsAsync();
             await LoadRegistrationsAsync(false);
             _selectedRegistration = _registrations.FirstOrDefault(item => item.Id == _editor.RegistrationId) ?? _selectedRegistration;
             _mode = IsMobile ? UsersPanelMode.List : UsersPanelMode.Details;
@@ -635,6 +733,7 @@
         {
             _errorMessage = "Unable to save the user profile.";
             await NodeContext.ErrorLog(ex);
+            NodeContext.ChangeTracker.Clear();
         }
     }
 
@@ -700,13 +799,30 @@
         (_isAdministrator || _isManager) && row.Stage == RegistrationStage.AwaitingEmailConfirmation;
 
     private bool CanEditProfile(RegistrationRow row) =>
-        _isAdministrator && row.Stage is RegistrationStage.ReadyForProfile or RegistrationStage.Registered;
+        _isAdministrator
+        && (row.Stage is RegistrationStage.ReadyForProfile or RegistrationStage.Registered
+            || (row.Stage == RegistrationStage.NeedsAttention && row.IsRegistered));
 
     private bool CanDelete(RegistrationRow row) =>
         _isAdministrator || row.Id == _currentIdentityUserId;
 
-    private static string GetReadinessBadge(bool value) => value ? "text-bg-success" : "text-bg-warning";
     private static string GetReadinessText(bool value) => value ? "Ready" : "Missing";
+
+    private RealSubjectOption? FindEmployeeByEmail(string emailAddress) =>
+        _employeeOptions.FirstOrDefault(item =>
+            !string.IsNullOrWhiteSpace(item.EmailAddress)
+            && string.Equals(item.EmailAddress, emailAddress, StringComparison.OrdinalIgnoreCase));
+
+    private static string GetRegistrationSubtitle(RegistrationRow row)
+    {
+        if (!row.IsRegistered)
+            return "No internal user profile yet";
+
+        if (string.IsNullOrWhiteSpace(row.EmployeeSubjectCode))
+            return $"{row.UserName} — no employee association";
+
+        return $"{row.UserName} — {row.EmployeeName}";
+    }
 
     private static string GetStageText(RegistrationStage stage) => stage switch
     {
@@ -744,7 +860,7 @@
 </div>;
 
     private RenderFragment RenderDesktop() => @<div class="d-flex flex-grow-1 gap-3" style="min-height:0; overflow:hidden;">
-    <div class="border rounded bg-white d-flex flex-column" style="flex:0 0 42%; min-width:24rem; min-height:0; overflow:hidden;">
+    <div class="border rounded bg-white d-flex flex-column" style="flex:0 0 36%; min-width:21rem; min-height:0; overflow:hidden;">
         @RenderListPane()
     </div>
 
@@ -765,10 +881,6 @@
 </div>;
 
     private RenderFragment RenderListPane() => @<div class="d-flex flex-column flex-grow-1" style="min-height:0; overflow:hidden;">
-    <div class="px-3 py-2 border-bottom bg-light small text-muted">
-        @_registrations.Count registration@(_registrations.Count == 1 ? string.Empty : "s")
-    </div>
-
 @if (_isLoading && _registrations.Count == 0)
     {
     <div class="p-3 text-muted">Loading users…</div>
@@ -788,7 +900,7 @@
             <div class="d-flex align-items-start justify-content-between gap-3">
                 <div>
                     <div class="fw-semibold">@item.EmailAddress</div>
-                    <div class="small">@(!string.IsNullOrWhiteSpace(item.UserName) ? item.UserName : "No internal user profile yet")</div>
+                    <div class="small">@GetRegistrationSubtitle(item)</div>
                 </div>
 
                 <span class="badge @GetStageBadge(item.Stage)">@GetStageText(item.Stage)</span>
@@ -823,7 +935,7 @@ else
             <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
                 <div>
                     <div class="fw-semibold">@_selectedRegistration.EmailAddress</div>
-                    <div class="small text-muted">@(!string.IsNullOrWhiteSpace(_selectedRegistration.UserName) ? _selectedRegistration.UserName : "No internal user profile yet")</div>
+                    <div class="small text-muted">@GetRegistrationSubtitle(_selectedRegistration)</div>
                 </div>
 
                 <span class="badge @GetStageBadge(_selectedRegistration.Stage)">@GetStageText(_selectedRegistration.Stage)</span>
@@ -845,6 +957,9 @@ else
 
                             <dt class="col-sm-5">Internal profile created</dt>
                             <dd class="col-sm-7">@(_selectedRegistration.IsRegistered ? "Yes" : "No")</dd>
+
+                            <dt class="col-sm-5">Employee associated</dt>
+                            <dd class="col-sm-7">@(!string.IsNullOrWhiteSpace(_selectedRegistration.EmployeeSubjectCode) ? $"Yes — {_selectedRegistration.EmployeeName}" : "No")</dd>
 
                             <dt class="col-sm-5">Administrator</dt>
                             <dd class="col-sm-7">@(_selectedRegistration.IsAdministrator ? "Yes" : "No")</dd>
@@ -873,7 +988,14 @@ else
                                     <text>The user is active. You can update their profile or role access.</text>
                                     break;
                                 default:
-                                    <text>This registration has an inconsistent state and needs review.</text>
+                                    @if (_selectedRegistration.IsRegistered && string.IsNullOrWhiteSpace(_selectedRegistration.EmployeeSubjectCode))
+                                    {
+                                        <text>The internal profile exists, but it must be associated with an employee.</text>
+                                    }
+                                    else
+                                    {
+                                        <text>This registration has an inconsistent state and needs review.</text>
+                                    }
                                     break;
                             }
                         </div>
@@ -939,6 +1061,21 @@ private RenderFragment RenderEditorPane(bool showBackToList) => @<div class="d-f
             <ValidationSummary />
 
             <div class="row g-2">
+                <div class="col-12 mb-3">
+                    @if (!string.IsNullOrWhiteSpace(_associatedEmployeeName))
+                    {
+                        <div class="alert alert-light border py-2 mb-0">
+                            Employee: <strong>@_associatedEmployeeName</strong>. The association is fixed by the registration email.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-info py-2 mb-0">
+                            Saving will create or match an employee from the configured default real-subject type and store this registration email as their main business email. Their personal email remains separate.
+                        </div>
+                    }
+                </div>
+
                 <div class="col-12 col-md-6 mb-3">
                     <label class="form-label" for="userName">User Name</label>
                     <InputText id="userName"
