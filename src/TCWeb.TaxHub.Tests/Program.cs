@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Net;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -164,6 +165,9 @@ Assert(scaleUp.PreviousProfile == DatabaseCapacityProfile.Basic
        && scaleUp.TargetMaximumBytes == DatabaseCapacityLimits.ToBytes(10)
        && scaleUp.SealedHourlyGbp == 0.4613m / 24m,
     "The Basic-to-S0 request did not seal its selected size, shadow rate or profile transition.");
+await AssertThrowsAsync<InvalidOperationException>(() => managedCapacityService.RequestAsync(
+        capacityAdmin, DatabaseCapacityProfile.S0, 10),
+    "A duplicate capacity request was accepted while another request was active.");
 var capacityProcessor = new DatabaseCapacityRequestProcessor(capacityStore,
     managedCapacityProvider, capacityInformation, capacityProtection,
     Options.Create(new DatabaseCapacityOptions()), new DatabaseCapacityRequestCoordinator());
@@ -236,11 +240,13 @@ capacityProtection.BlockReason = null;
 var cachedDashboard = await managedCapacityService.GetDashboardAsync(capacityAdmin);
 var fallbackService = new DatabaseCapacityService(
     new FailingDatabaseInformationReader(), managedCapacityProvider, capacityStore,
-    capacityProtection, capacityCache, capacityTenant, Options.Create(new DatabaseCapacityOptions()));
+    capacityProtection, capacityCache, capacityTenant, Options.Create(new DatabaseCapacityOptions
+        { ChangesEnabled = false }));
 var fallbackDashboard = await fallbackService.GetDashboardAsync(capacityAdmin);
 Assert(!cachedDashboard.IsFallback && fallbackDashboard.IsFallback
        && fallbackDashboard.IsStale(DateTimeOffset.UtcNow)
-       && fallbackDashboard.Database == cachedDashboard.Database,
+       && fallbackDashboard.Database == cachedDashboard.Database
+       && !fallbackDashboard.ChangesEnabled,
     "A transient capacity read failure did not preserve and explicitly stale the last known dashboard.");
 
 var concurrentStore = new StubDatabaseCapacityRequestStore();
@@ -279,6 +285,106 @@ await restartedWorker.ProcessOnceAsync();
 Assert(recoveryProvider.BeginScaleCalls == 0
        && capacityRecoveryStore.LastState == DatabaseCapacityRequestState.Verifying,
     "A restarted worker did not reconcile an already-applied Azure profile before submission.");
+
+var disabledProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+var disabledOptions = Options.Create(new DatabaseCapacityOptions
+{
+    ChangesEnabled = false,
+    ChangesDisabledReason = "Capacity changes are paused for an operator review."
+});
+var disabledStore = new StubDatabaseCapacityRequestStore();
+var disabledService = new DatabaseCapacityService(capacityInformation, disabledProvider,
+    disabledStore, capacityProtection, new StubDatabaseCapacityDashboardCache(), capacityTenant,
+    disabledOptions);
+var disabledDashboard = await disabledService.GetDashboardAsync(capacityAdmin);
+Assert(!disabledDashboard.ChangesEnabled
+       && disabledDashboard.ChangesDisabledReason == "Capacity changes are paused for an operator review.",
+    "The operator capacity kill switch was not visible as a read-only dashboard state.");
+await AssertThrowsAsync<InvalidOperationException>(() => disabledService.RequestAsync(
+        capacityAdmin, DatabaseCapacityProfile.S0),
+    "The operator capacity kill switch did not reject a new request server-side.");
+
+var queuedKillSwitchOptions = new DatabaseCapacityOptions { ChangesEnabled = true };
+var queuedKillSwitchStore = new StubDatabaseCapacityRequestStore();
+var queuedKillSwitchProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+var queuedKillSwitchService = new DatabaseCapacityService(capacityInformation,
+    queuedKillSwitchProvider, queuedKillSwitchStore, capacityProtection,
+    new StubDatabaseCapacityDashboardCache(), capacityTenant, Options.Create(queuedKillSwitchOptions));
+await queuedKillSwitchService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0);
+queuedKillSwitchOptions.ChangesEnabled = false;
+var queuedKillSwitchWorker = new DatabaseCapacityRequestProcessor(queuedKillSwitchStore,
+    queuedKillSwitchProvider, capacityInformation, capacityProtection,
+    Options.Create(queuedKillSwitchOptions), new DatabaseCapacityRequestCoordinator());
+await queuedKillSwitchWorker.ProcessOnceAsync();
+var queuedKillSwitchHistory = await queuedKillSwitchStore.ListAsync(10);
+Assert(queuedKillSwitchProvider.BeginScaleCalls == 0
+       && queuedKillSwitchStore.LastState == DatabaseCapacityRequestState.Failed
+       && queuedKillSwitchHistory.Single().FailureCode == "OperatorKillSwitchActive"
+       && (await queuedKillSwitchStore.ListEffectivePeriodsAsync()).Count == 1,
+    "The operator kill switch did not stop a queued request before Azure submission without accruing a target period.");
+
+var throttledStore = new StubDatabaseCapacityRequestStore();
+var throttledProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+throttledProvider.BeginScaleFailures.Enqueue(new HttpRequestException(
+    "Injected Azure throttle.", null, HttpStatusCode.TooManyRequests));
+var throttledService = new DatabaseCapacityService(capacityInformation, throttledProvider,
+    throttledStore, capacityProtection, new StubDatabaseCapacityDashboardCache(), capacityTenant,
+    Options.Create(new DatabaseCapacityOptions()));
+var throttledRequest = await throttledService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0);
+throttledProvider.S0DailyGbp = 9.99m;
+var throttledWorker = new DatabaseCapacityRequestProcessor(throttledStore, throttledProvider,
+    capacityInformation, capacityProtection, Options.Create(new DatabaseCapacityOptions()),
+    new DatabaseCapacityRequestCoordinator());
+await throttledWorker.ProcessOnceAsync();
+Assert(throttledProvider.BeginScaleCalls == 1
+       && throttledStore.LastState == DatabaseCapacityRequestState.Scaling,
+    "An Azure throttle did not leave the durable request safely retryable.");
+await throttledWorker.ProcessOnceAsync();
+await throttledWorker.ProcessOnceAsync();
+await throttledWorker.ProcessOnceAsync();
+var throttledPeriods = await throttledStore.ListEffectivePeriodsAsync();
+Assert(throttledProvider.BeginScaleCalls == 2
+       && throttledStore.LastState == DatabaseCapacityRequestState.Completed
+       && throttledPeriods.Single(period => period.EffectiveToUtc is null).HourlyGbp
+          == throttledRequest.SealedHourlyGbp,
+    "A throttled request was duplicated, failed to recover, or lost its request-time sealed rate.");
+
+var rejectedStore = new StubDatabaseCapacityRequestStore();
+var rejectedProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+rejectedProvider.BeginScaleFailures.Enqueue(new HttpRequestException(
+    "Injected Azure rejection.", null, HttpStatusCode.BadRequest));
+var rejectedService = new DatabaseCapacityService(capacityInformation, rejectedProvider,
+    rejectedStore, capacityProtection, new StubDatabaseCapacityDashboardCache(), capacityTenant,
+    Options.Create(new DatabaseCapacityOptions()));
+await rejectedService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0);
+var rejectedWorker = new DatabaseCapacityRequestProcessor(rejectedStore, rejectedProvider,
+    capacityInformation, capacityProtection, Options.Create(new DatabaseCapacityOptions()),
+    new DatabaseCapacityRequestCoordinator());
+await rejectedWorker.ProcessOnceAsync();
+Assert(rejectedStore.LastState == DatabaseCapacityRequestState.Failed
+       && (await rejectedStore.ListEffectivePeriodsAsync()).Count == 1,
+    "A provider rejection created a target capacity period or remained active.");
+
+var verificationStore = new StubDatabaseCapacityRequestStore();
+var verificationProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+var verificationInformation = new StubDatabaseInformationReader(capacityInformation.Value);
+var verificationOptions = Options.Create(new DatabaseCapacityOptions
+    { VerificationTimeoutMinutes = 0 });
+var verificationService = new DatabaseCapacityService(verificationInformation,
+    verificationProvider, verificationStore, capacityProtection,
+    new StubDatabaseCapacityDashboardCache(), capacityTenant, verificationOptions);
+await verificationService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0, 10);
+var verificationWorker = new DatabaseCapacityRequestProcessor(verificationStore,
+    verificationProvider, verificationInformation, capacityProtection, verificationOptions,
+    new DatabaseCapacityRequestCoordinator());
+await verificationWorker.ProcessOnceAsync();
+await verificationWorker.ProcessOnceAsync();
+await verificationWorker.ProcessOnceAsync();
+var verificationHistory = await verificationStore.ListAsync(10);
+Assert(verificationStore.LastState == DatabaseCapacityRequestState.Failed
+       && verificationHistory.Single().FailureCode == "VerificationTimedOut"
+       && (await verificationStore.ListEffectivePeriodsAsync()).Count == 1,
+    "Post-change verification timeout did not fail closed without accruing the target period.");
 
 var lateProtectionStore = new StubDatabaseCapacityRequestStore();
 var lateProtectionProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
@@ -325,6 +431,11 @@ var ledger = CapacityShadowLedger.From(
     new CapacityEffectivePeriod(Guid.NewGuid(), null, DatabaseCapacityProfile.Basic,
         DatabaseCapacityLimits.BasicMaximumBytes,
         new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero),
+        new DateTimeOffset(2026, 12, 11, 11, 0, 0, TimeSpan.Zero), 0.01m,
+        new DateOnly(2026, 12, 10), "test", "UK South", "GBP"),
+    new CapacityEffectivePeriod(Guid.NewGuid(), Guid.NewGuid(), DatabaseCapacityProfile.Basic,
+        DatabaseCapacityLimits.BasicMaximumBytes,
+        new DateTimeOffset(2026, 12, 11, 11, 0, 0, TimeSpan.Zero),
         new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero), 0.01m,
         new DateOnly(2026, 12, 10), "test", "UK South", "GBP"),
     new CapacityEffectivePeriod(Guid.NewGuid(), Guid.NewGuid(), DatabaseCapacityProfile.S0,
@@ -333,8 +444,25 @@ var ledger = CapacityShadowLedger.From(
         new DateOnly(2026, 12, 10), "test", "UK South", "GBP")
 ], ledgerAsOf);
 Assert(ledger.TrackedFromUtc == new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero)
-       && ledger.ProfileHours == 3.5m && ledger.ShadowCostGbp == 0.05m,
-    "The shadow ledger did not reconstruct exact profile-hours and cost from sealed effective periods.");
+       && ledger.ProfileHours == 3.5m && ledger.ShadowCostGbp == 0.05m
+       && ledger.Periods.Count == 2
+       && ledger.Periods[1].EffectiveFromUtc
+          == new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero)
+       && ledger.Periods[1].EffectiveToUtc
+          == new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero),
+    "The shadow ledger did not reconstruct exact cost or merge compatible adjacent periods.");
+
+var activeObservationStore = new StubDatabaseCapacityRequestStore();
+var activeObservationProvider = new StubDatabaseCapacityProvider(DatabaseCapacityProfile.Basic);
+var activeObservationService = new DatabaseCapacityService(capacityInformation,
+    activeObservationProvider, activeObservationStore, capacityProtection,
+    new StubDatabaseCapacityDashboardCache(), capacityTenant,
+    Options.Create(new DatabaseCapacityOptions()));
+await activeObservationService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.S0);
+activeObservationProvider.CurrentProfile = DatabaseCapacityProfile.S0;
+await activeObservationService.GetDashboardAsync(capacityAdmin);
+Assert(activeObservationStore.EnsureEffectivePeriodCalls == 0,
+    "Dashboard polling opened a provisional effective period while a durable request was active.");
 var capacityPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
     "Manager", "Components", "CapacityAzurePanel.razor"));
 Assert(capacityPanelSource.Contains("PeriodicTimer(LiveRefreshInterval)", StringComparison.Ordinal)
@@ -359,6 +487,10 @@ Assert(capacityPanelSource.Contains("Shadow capacity ledger", StringComparison.O
        && capacityPanelSource.Contains("ShadowLedger.Periods", StringComparison.Ordinal)
        && capacityPanelSource.Contains("not a customer charge", StringComparison.Ordinal),
     "The capacity workspace does not expose the reconstructable internal shadow-cost ledger.");
+Assert(capacityPanelSource.Contains("Capacity changes are paused.", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("OperatorKillSwitchActive", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("_dashboard.ChangesEnabled", StringComparison.Ordinal),
+    "The capacity workspace does not expose and enforce the operator kill switch.");
 var homePageSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Index.cshtml"));
 var homePageModelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Index.cshtml.cs"));
 var managerShellSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
@@ -3746,18 +3878,22 @@ file sealed class StubDatabaseCapacityProvider(DatabaseCapacityProfile profile) 
     public DatabaseCapacityProfile CurrentProfile { get; set; } = profile;
     public long MaximumBytes { get; set; } = DatabaseCapacityLimits.BasicMaximumBytes;
     public ProviderOperationState OperationState { get; set; } = ProviderOperationState.Ready;
+    public decimal BasicDailyGbp { get; set; } = 0.1533m;
+    public decimal S0DailyGbp { get; set; } = 0.4613m;
+    public Queue<Exception> BeginScaleFailures { get; } = [];
     public int BeginScaleCalls { get; private set; }
     private DatabaseCapacityTarget? _pendingTarget;
     public bool SupportsScaling => true;
     public Task<ProviderCapacityStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ProviderCapacityStatus(true, true, CurrentProfile, MaximumBytes,
             OperationState, DateTimeOffset.UtcNow,
-            [new(DatabaseCapacityProfile.Basic, 0.1533m, new DateOnly(2026, 12, 10)),
-             new(DatabaseCapacityProfile.S0, 0.4613m, new DateOnly(2026, 12, 10))], "test"));
+            [new(DatabaseCapacityProfile.Basic, BasicDailyGbp, new DateOnly(2026, 12, 10)),
+             new(DatabaseCapacityProfile.S0, S0DailyGbp, new DateOnly(2026, 12, 10))], "test"));
     public Task<string> BeginScaleAsync(DatabaseCapacityTarget target,
         CancellationToken cancellationToken = default)
     {
         BeginScaleCalls++;
+        if (BeginScaleFailures.Count > 0) throw BeginScaleFailures.Dequeue();
         _pendingTarget = target;
         return Task.FromResult("operation");
     }
@@ -3779,6 +3915,7 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
     private readonly List<CapacityEffectivePeriod> _periods = [];
     private string? _operation;
     public DatabaseCapacityRequestState? LastState { get; private set; }
+    public int EnsureEffectivePeriodCalls { get; private set; }
     public Task<CapacityRequest> EnqueueAsync(DatabaseCapacityTarget previous,
         DatabaseCapacityTarget target, CapacityRate previousRate, CapacityRate targetRate, string requestedBy,
         CancellationToken cancellationToken = default)
@@ -3796,6 +3933,7 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
     public Task EnsureEffectivePeriodAsync(DatabaseCapacityTarget current, CapacityRate rate,
         DateTimeOffset observedAtUtc, CancellationToken cancellationToken = default)
     {
+        EnsureEffectivePeriodCalls++;
         EnsurePeriod(current, rate, observedAtUtc);
         return Task.CompletedTask;
     }
@@ -3813,6 +3951,7 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
         if (_active?.State == DatabaseCapacityRequestState.Queued)
         {
             _active = _active with { State = DatabaseCapacityRequestState.Scaling, UpdatedAtUtc = DateTimeOffset.UtcNow };
+            ReplaceHistory(_active);
             LastState = _active.State;
         }
         return Task.FromResult(_active?.State is DatabaseCapacityRequestState.Scaling
@@ -3826,12 +3965,14 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
             ProviderStartedAtUtc = DateTimeOffset.UtcNow,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         };
+        ReplaceHistory(_active);
         return Task.CompletedTask;
     }
     public Task ResetSubmittingAsync(Guid requestId, CancellationToken cancellationToken = default)
     {
         if (_active?.RequestId != requestId) throw new InvalidOperationException("Unexpected test request.");
         _active = _active with { ProviderStartedAtUtc = null, UpdatedAtUtc = DateTimeOffset.UtcNow };
+        ReplaceHistory(_active);
         _operation = null;
         return Task.CompletedTask;
     }
@@ -3844,6 +3985,7 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
     {
         if (_active?.State != expected) throw new InvalidOperationException("Unexpected test transition.");
         _active = _active with { State = next, UpdatedAtUtc = DateTimeOffset.UtcNow, FailureCode = failureCode };
+        ReplaceHistory(_active);
         LastState = next;
         if (next == DatabaseCapacityRequestState.Completed)
         {
@@ -3869,6 +4011,12 @@ file sealed class StubDatabaseCapacityRequestStore : IDatabaseCapacityRequestSto
         _periods.Add(new CapacityEffectivePeriod(Guid.NewGuid(), null, current.Profile,
             current.MaximumBytes, observedAtUtc, null, rate.HourlyGbp, rate.EffectiveDate,
             rate.Source, rate.Region, rate.Currency));
+    }
+
+    private void ReplaceHistory(CapacityRequest request)
+    {
+        var index = _history.FindIndex(item => item.RequestId == request.RequestId);
+        if (index >= 0) _history[index] = request;
     }
 }
 

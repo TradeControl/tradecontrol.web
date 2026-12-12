@@ -54,6 +54,13 @@ public sealed class DatabaseCapacityRequestProcessor(
                         return;
                     }
 
+                    if (!options.Value.ChangesEnabled)
+                    {
+                        await store.TransitionAsync(request.RequestId, DatabaseCapacityRequestState.Scaling,
+                            DatabaseCapacityRequestState.Failed, "OperatorKillSwitchActive", cancellationToken);
+                        return;
+                    }
+
                     var blockReason = await protection.GetBlockReasonAsync(cancellationToken);
                     if (blockReason is not null)
                     {

@@ -30,6 +30,7 @@ else if (_dashboard is not null)
         @foreach (var rate in _dashboard.Provider.Rates) { <tr><td>@rate.Profile</td><td>@Money(rate.HourlyGbp)</td><td>@Money(rate.DailyGbp)</td><td>@Money(rate.MonthlyGbp)</td><td>@rate.EffectiveDate.ToString("d MMM yyyy")</td></tr> }
         </tbody></table></div><div class="small text-muted">Internal direct-database estimate; not a customer charge and exclusive of VAT and platform costs.</div></div>
         <div class="border rounded p-3 mb-3"><h3 class="h6">Manual capacity change</h3><p class="small text-muted">A change can briefly interrupt connections. Completion requires Azure polling plus post-change SQL health, profile and size verification.</p>
+        @if (!_dashboard.ChangesEnabled) { <div class="alert alert-warning py-2 mb-3" role="status"><strong>Capacity changes are paused.</strong> @_dashboard.ChangesDisabledReason</div> }
         @if (_dashboard.ActiveRequest is not null) { <div class="alert alert-info py-2 mb-0" role="status" aria-live="polite"><div class="d-flex align-items-center fw-semibold"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>@ActiveRequestLabel — @_dashboard.ActiveRequest.State</div><div class="small mt-1">@ActiveRequestDetail</div><div class="small text-muted mt-1">Updates automatically every 2 seconds.</div></div> }
         else
         {
@@ -39,12 +40,12 @@ else if (_dashboard is not null)
                     <input id="database-maximum-size" class="form-range" type="range" min="@MinimumSafeMaximumIndex" max="@(DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count - 1)" step="1" @bind="_selectedMaximumIndex" @bind:event="oninput" aria-label="S0 maximum database size" aria-valuetext="@($"{SelectedMaximumGb} gigabytes")" />
                     <div class="d-flex justify-content-between small text-muted" aria-hidden="true"><span>@DatabaseCapacityLimits.S0MaximumSizeOptionsGb[MinimumSafeMaximumIndex] GB</span><span>@DatabaseCapacityLimits.S0MaximumGb GB</span></div>
                 </div>
-                <div class="col-12 col-lg-auto"><button class="btn btn-primary btn-sm w-100" disabled="@(!CanSubmitSelectedCapacity)" @onclick="RequestSelectedCapacityAsync">@SelectedCapacityAction</button></div>
+                <div class="col-12 col-lg-auto"><button class="btn btn-primary btn-sm w-100" disabled="@(!_dashboard.ChangesEnabled || !CanSubmitSelectedCapacity)" @onclick="RequestSelectedCapacityAsync">@SelectedCapacityAction</button></div>
             </div>
             <div class="small text-muted mt-2">The slider uses Azure-supported S0 limits from 2 to 250 GB. A reduction is blocked below current allocated file space; changing this limit does not change the S0 planning rate.</div>
             @if (_dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.S0)
             {
-                <div class="mt-3"><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.BasicEligible)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div>
+                <div class="mt-3"><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.ChangesEnabled || !_dashboard.BasicEligible)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div>
             }
         }
         </div>
@@ -244,6 +245,7 @@ else if (_dashboard is not null)
             "ProviderTimedOut" => "Azure did not reach a verifiable terminal state before the safety deadline.",
             "VerificationTimedOut" => "Azure completed, but SQL health and capacity could not be verified in time.",
             "ProtectedOperationActive" => "The request was stopped because protected work became active before submission.",
+            "OperatorKillSwitchActive" => "The request was stopped because the platform operator paused capacity changes before Azure submission.",
             null => "The capacity change did not complete.",
             _ => $"Capacity change failed ({request.FailureCode})."
         };

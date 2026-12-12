@@ -74,16 +74,55 @@ public sealed record CapacityShadowLedger(
     decimal ShadowCostGbp, IReadOnlyList<CapacityEffectivePeriod> Periods)
 {
     public static CapacityShadowLedger From(IReadOnlyList<CapacityEffectivePeriod> periods,
-        DateTimeOffset asOfUtc) => new(periods.Count == 0 ? null : periods.Min(x => x.EffectiveFromUtc),
-            asOfUtc, periods.Sum(x => x.HoursAt(asOfUtc)),
-            periods.Sum(x => x.ShadowCostAt(asOfUtc)), periods);
+        DateTimeOffset asOfUtc)
+    {
+        var merged = MergeAdjacent(periods);
+        return new(merged.Count == 0 ? null : merged.Min(x => x.EffectiveFromUtc),
+            asOfUtc, merged.Sum(x => x.HoursAt(asOfUtc)),
+            merged.Sum(x => x.ShadowCostAt(asOfUtc)), merged);
+    }
+
+    private static IReadOnlyList<CapacityEffectivePeriod> MergeAdjacent(
+        IReadOnlyList<CapacityEffectivePeriod> periods)
+    {
+        var ordered = periods.OrderBy(period => period.EffectiveFromUtc).ToArray();
+        if (ordered.Length < 2) return ordered.OrderByDescending(x => x.EffectiveFromUtc).ToArray();
+
+        var merged = new List<CapacityEffectivePeriod>(ordered.Length) { ordered[0] };
+        foreach (var current in ordered.Skip(1))
+        {
+            var previous = merged[^1];
+            if (previous.EffectiveToUtc == current.EffectiveFromUtc
+                && previous.Profile == current.Profile
+                && previous.MaximumBytes == current.MaximumBytes
+                && previous.HourlyGbp == current.HourlyGbp
+                && previous.RateEffectiveDate == current.RateEffectiveDate
+                && previous.RateSource == current.RateSource
+                && previous.RateRegion == current.RateRegion
+                && previous.RateCurrency == current.RateCurrency)
+            {
+                merged[^1] = current with
+                {
+                    SourceRequestId = current.SourceRequestId ?? previous.SourceRequestId,
+                    EffectiveFromUtc = previous.EffectiveFromUtc
+                };
+            }
+            else
+            {
+                merged.Add(current);
+            }
+        }
+        merged.Reverse();
+        return merged;
+    }
 }
 
 public sealed record DatabaseCapacityDashboard(
     DatabaseInformation Database, ProviderCapacityStatus Provider,
     bool BasicEligible, string BasicEligibilityReason,
     CapacityRequest? ActiveRequest, IReadOnlyList<CapacityRequest> History,
-    CapacityShadowLedger ShadowLedger, bool IsFallback = false)
+    CapacityShadowLedger ShadowLedger, bool ChangesEnabled = false,
+    string? ChangesDisabledReason = null, bool IsFallback = false)
 {
     public bool IsStale(DateTimeOffset now) => IsFallback
         || now - Database.MeasuredAtUtc > TimeSpan.FromMinutes(15);

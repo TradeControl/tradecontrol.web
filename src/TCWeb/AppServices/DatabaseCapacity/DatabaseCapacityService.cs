@@ -24,7 +24,9 @@ public sealed class DatabaseCapacityService(
         {
             var database = await informationReader.ReadAsync(cancellationToken);
             var capacity = await provider.GetStatusAsync(cancellationToken);
-            if (capacity.IsManaged && capacity.CurrentProfile is DatabaseCapacityProfile currentProfile
+            var activeRequest = await store.GetActiveAsync(cancellationToken);
+            if (activeRequest is null && capacity.IsManaged
+                && capacity.CurrentProfile is DatabaseCapacityProfile currentProfile
                 && capacity.MaximumBytes is long currentMaximum)
                 await store.EnsureEffectivePeriodAsync(new(currentProfile, currentMaximum),
                     capacity.Rates.Single(rate => rate.Profile == currentProfile),
@@ -41,15 +43,22 @@ public sealed class DatabaseCapacityService(
                 : database.UsedGb > threshold ? $"Used data exceeds the {threshold:0.##} GB safety threshold."
                 : "The configured maximum size cannot support the 2 GB Basic limit.";
             var dashboard = new DatabaseCapacityDashboard(database, capacity, eligible, reason,
-                await store.GetActiveAsync(cancellationToken), await store.ListAsync(20, cancellationToken),
-                CapacityShadowLedger.From(periods, DateTimeOffset.UtcNow));
+                activeRequest, await store.ListAsync(20, cancellationToken),
+                CapacityShadowLedger.From(periods, DateTimeOffset.UtcNow), options.Value.ChangesEnabled,
+                options.Value.ChangesEnabled ? null : options.Value.ChangesDisabledReason);
             dashboardCache.Set(tenantReference, dashboard);
             return dashboard;
         }
         catch (Exception exception) when (exception is not OperationCanceledException
             && dashboardCache.TryGet(tenantReference, out var cached))
         {
-            return cached with { IsFallback = true };
+            return cached with
+            {
+                ChangesEnabled = options.Value.ChangesEnabled,
+                ChangesDisabledReason = options.Value.ChangesEnabled
+                    ? null : options.Value.ChangesDisabledReason,
+                IsFallback = true
+            };
         }
     }
 
@@ -58,6 +67,7 @@ public sealed class DatabaseCapacityService(
         CancellationToken cancellationToken = default)
     {
         DemandAdministrator(principal);
+        DemandChangesEnabled();
         if (await store.GetActiveAsync(cancellationToken) is not null)
             throw new InvalidOperationException("Another database capacity request is already active.");
         var blockReason = await protection.GetBlockReasonAsync(cancellationToken);
@@ -140,5 +150,11 @@ public sealed class DatabaseCapacityService(
     {
         if (principal.Identity?.IsAuthenticated != true || !principal.IsInRole(Constants.AdministratorsRole))
             throw new SecurityException("Administrator permission is required to view or change database capacity.");
+    }
+
+    private void DemandChangesEnabled()
+    {
+        if (!options.Value.ChangesEnabled)
+            throw new InvalidOperationException(options.Value.ChangesDisabledReason);
     }
 }
