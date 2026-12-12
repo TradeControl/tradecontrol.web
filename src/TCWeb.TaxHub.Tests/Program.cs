@@ -497,6 +497,15 @@ var managerShellSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pa
     "Manager", "ManagerShell.razor"));
 var managerTreeSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
     "Manager", "ManagerTreeHost.razor"));
+var setupPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
+    "Manager", "Components", "SetupPanel.razor"));
+var demoDataPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
+    "Manager", "Components", "DemoDataPanel.razor"));
+var syntheticPolicySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "Execution", "SyntheticDatasetPolicy.cs"));
+var nodeContextProcSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Data", "NodeContextProc.cs"));
+var executionQueueSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "Execution", "ExecutionQueue.cs"));
 var capacitySafetySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "DatabaseCapacity", "DatabaseCapacitySafety.cs"));
 Assert(homePageSource.Contains("<details class=\"tc-section mb-3\">", StringComparison.Ordinal)
@@ -506,6 +515,37 @@ Assert(homePageModelSource.Contains("DatabaseCapacityProvider.SupportsScaling", 
        && managerShellSource.Contains("ShowDatabaseCapacity => DatabaseCapacityProvider.SupportsScaling", StringComparison.Ordinal)
        && managerTreeSource.Contains("@if (ShowDatabaseCapacity)", StringComparison.Ordinal),
     "Non-Azure deployments do not hide the homepage and Admin Manager capacity surfaces.");
+Assert(setupPanelSource.Contains("Create live business", StringComparison.Ordinal)
+       && setupPanelSource.Contains("Create demonstration business", StringComparison.Ordinal)
+       && setupPanelSource.Contains("SelectCommissioningMode(true)", StringComparison.Ordinal)
+       && setupPanelSource.Contains("SelectCommissioningMode(false)", StringComparison.Ordinal)
+       && setupPanelSource.Contains("Live business data is protected", StringComparison.Ordinal)
+       && setupPanelSource.Contains("Go live with clean business", StringComparison.Ordinal)
+       && setupPanelSource.Contains("Going live starts with clean business data", StringComparison.Ordinal)
+       && setupPanelSource.Contains("The demonstration organisations and transactions will be permanently removed", StringComparison.Ordinal)
+       && setupPanelSource.Contains("/Admin/Manager/Index?node=DemoData", StringComparison.Ordinal)
+       && !setupPanelSource.Contains("id=\"isLiveBusiness\"", StringComparison.Ordinal)
+       && setupPanelSource.Contains("@if (IsInitialSetup)", StringComparison.Ordinal)
+       && setupPanelSource.Contains("public bool IsLive { get; set; } = true;", StringComparison.Ordinal)
+       && setupPanelSource.Contains("isLive: _editor.IsLive", StringComparison.Ordinal),
+    "Initial commissioning no longer defaults and persists the explicit live/demo tenant classification.");
+Assert(managerShellSource.Contains("ShowSyntheticDemoData => _isAdministrator && _syntheticDatasetAllowed && !IsInitialSetup", StringComparison.Ordinal)
+       && managerShellSource.Contains("await SyntheticDatasetPolicy.IsAllowedAsync()", StringComparison.Ordinal)
+       && managerShellSource.Contains("IsInRole(Constants.AdministratorsRole)", StringComparison.Ordinal)
+       && managerShellSource.Contains("_selected = ManagerTreeHost.ManagerNode.Setup", StringComparison.Ordinal)
+       && managerTreeSource.Contains("_setupExpanded && ShowSyntheticDemoData", StringComparison.Ordinal)
+       && managerTreeSource.Contains("if (!ShowSyntheticDemoData && _selected == ManagerNode.DemoData)", StringComparison.Ordinal),
+    "Live tenants can still expose or directly select the Synthetic Demo Data workspace.");
+Assert(demoDataPanelSource.Contains("SyntheticDatasetPolicy.DemandAllowedAsync(\"queue request\"", StringComparison.Ordinal)
+       && demoDataPanelSource.Contains("Your signed-in account is no longer registered for this business", StringComparison.Ordinal)
+       && demoDataPanelSource.Contains("not linked to an enabled business profile", StringComparison.Ordinal)
+       && nodeContextProcSource.Contains("_userName.Value is string userName ? userName : string.Empty", StringComparison.Ordinal)
+       && executionQueueSource.Contains("executionType == NodeEnum.ExecutionType.SyntheticDataset", StringComparison.Ordinal)
+       && executionQueueSource.Contains("principal.IsInRole(Constants.AdministratorsRole)", StringComparison.Ordinal)
+       && executionQueueSource.Contains("SyntheticDatasetPolicy.DemandAllowedAsync(\"queue request\"", StringComparison.Ordinal)
+       && syntheticPolicySource.Contains("classifications.Count == 1 && !classifications[0]", StringComparison.Ordinal)
+       && syntheticPolicySource.Contains("NodeEnum.EventType.IsWarning", StringComparison.Ordinal),
+    "Synthetic dataset queue admission no longer fails closed or records policy refusals independently of the Razor component.");
 Assert(capacitySafetySource.Contains("TryGetActiveDatabaseMaintenance", StringComparison.Ordinal)
        && capacitySafetySource.Contains("SubmissionLockReference != null", StringComparison.Ordinal),
     "Capacity scaling is not guarded by database maintenance and statutory submission locks.");
@@ -2193,8 +2233,13 @@ Assert(alignmentSql.Contains("ValueSourceCode = N'SYNTHETIC'", StringComparison.
     "The disposable VAT alignment guard, historical profile coverage or authoritative calculation/configuration boundary changed.");
 var syntheticBootstrapSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
     "Stored Procedures", "proc_DatasetSyntheticMIS_Bootstrap.sql"));
+var syntheticProcedureSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
+    "Stored Procedures", "proc_DatasetSyntheticMIS.sql"));
 var optionsSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
     "Tables", "tbOptions.sql"));
+var nodeBusinessInitSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
+    "Stored Procedures", "proc_NodeBusinessInit.sql"));
+var optionsModelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Models", "App_tbOption.cs"));
 var nodeDatabaseProject = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
     "tcNodeDb4.sqlproj"));
 var postDeploymentSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
@@ -2207,6 +2252,35 @@ var commissioningReadinessSql = File.ReadAllText(Path.Combine(root, "src", "sqln
 Assert(syntheticBootstrapSql.Contains("@ReserveAccount = ra.AccountName", StringComparison.Ordinal)
     && !syntheticBootstrapSql.Contains("@ReserveAccount = ra.AccountCode", StringComparison.Ordinal),
     "Synthetic reinitialisation maps the reserve account code into its display-name parameter.");
+var syntheticPrecheckAt = syntheticProcedureSql.IndexOf("THROW 51321", StringComparison.Ordinal);
+var syntheticTransactionAt = syntheticProcedureSql.IndexOf("BEGIN TRAN", StringComparison.Ordinal);
+var syntheticBootstrapAt = syntheticProcedureSql.IndexOf("EXEC App.proc_DatasetSyntheticMIS_Bootstrap", StringComparison.Ordinal);
+var syntheticPostcheckAt = syntheticProcedureSql.IndexOf("THROW 51322", StringComparison.Ordinal);
+var syntheticContinuationAt = syntheticProcedureSql.IndexOf("EXEC App.proc_DatasetSyntheticMIS_StatutoryProfile", StringComparison.Ordinal);
+var bootstrapResetAt = syntheticBootstrapSql.IndexOf("EXEC App.proc_NodeDataInit", StringComparison.Ordinal);
+var bootstrapRecommissionAt = syntheticBootstrapSql.IndexOf("EXEC App.proc_NodeBusinessInit", bootstrapResetAt,
+    StringComparison.Ordinal);
+Assert(optionsSql.Contains("[IsLive]             BIT            CONSTRAINT [DF_App_tbOptions_IsLive] DEFAULT ((1)) NOT NULL", StringComparison.Ordinal)
+       && optionsModelSource.Contains("public bool IsLive { get; set; }", StringComparison.Ordinal)
+       && nodeBusinessInitSql.Contains("@IsLive BIT = 1", StringComparison.Ordinal)
+       && nodeBusinessInitSql.Contains("\t\t@IsLive,", StringComparison.Ordinal)
+       && postDeploymentSql.Contains("@SQLBuild INT = 25", StringComparison.Ordinal),
+    "The authoritative tenant classification is not mapped end to end or no longer fails safe as live.");
+Assert(syntheticPrecheckAt >= 0 && syntheticPrecheckAt < syntheticTransactionAt
+       && syntheticBootstrapAt > syntheticTransactionAt
+       && syntheticPostcheckAt > syntheticBootstrapAt
+       && syntheticContinuationAt > syntheticPostcheckAt
+       && syntheticBootstrapSql.Contains("THROW 51323", StringComparison.Ordinal)
+       && syntheticBootstrapSql.Contains("JOIN dbo.AspNetUsers asp", StringComparison.Ordinal)
+       && syntheticBootstrapSql.Contains("WHERE u.IsEnabled <> 0", StringComparison.Ordinal)
+       && syntheticBootstrapSql.Contains("ORDER BY u.IsAdministrator DESC", StringComparison.Ordinal)
+       && syntheticBootstrapSql.Contains("no enabled business profile is linked to an Identity user", StringComparison.Ordinal)
+       && !syntheticBootstrapSql.Contains("IF NOT EXISTS (SELECT 1 FROM Usr.vwCredentials)", StringComparison.Ordinal)
+       && syntheticProcedureSql.Contains("EXEC App.proc_ErrorLog;\r\n\t\tTHROW;", StringComparison.Ordinal)
+       && bootstrapResetAt >= 0
+       && bootstrapRecommissionAt > bootstrapResetAt
+       && syntheticBootstrapSql.IndexOf("@IsLive = 0", bootstrapRecommissionAt, StringComparison.Ordinal) > bootstrapRecommissionAt,
+    "Synthetic generation is not guarded before reset, during direct bootstrap and again before post-bootstrap continuation.");
 Assert(!optionsSql.Contains("IsInitialised", StringComparison.Ordinal)
     && nodeSettingsSource.Contains("public bool IsCommissioned", StringComparison.Ordinal)
     && nodeSettingsSource.Contains("options.CategoryVersionId equals version.VersionId", StringComparison.Ordinal)
@@ -2221,6 +2295,8 @@ Assert(!optionsSql.Contains("IsInitialised", StringComparison.Ordinal)
     "Node commissioning readiness is no longer derived from the active Category Tree.");
 var syntheticBootstrapHandler = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices", "Execution",
     "SyntheticDatasetExecutionHandler.cs"));
+var executionWorkerSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices", "Execution",
+    "ExecutionWorker.cs"));
 var eventLogSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
     "Stored Procedures", "proc_EventLog.sql"));
 var eventLogViewSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
@@ -2237,6 +2313,10 @@ Assert(syntheticBootstrapHandler.Contains("Synthetic dataset bootstrap completed
     && eventLogSql.Contains("@InsertedBy NVARCHAR(50) = NULL", StringComparison.Ordinal)
     && eventLogSql.Contains("@EventInsertedBy", StringComparison.Ordinal),
     "Synthetic bootstrap no longer writes an attributable, timestamped Event Log record.");
+Assert(syntheticBootstrapHandler.Contains("SyntheticDatasetPolicy.DemandAllowedAsync", StringComparison.Ordinal)
+       && executionWorkerSource.Contains("SyntheticDatasetNotAllowedException.SafeMessage", StringComparison.Ordinal)
+       && executionWorkerSource.Contains("Synthetic dataset request refused.", StringComparison.Ordinal),
+    "The background worker no longer revalidates eligibility or exposes a safe policy-refusal outcome.");
 Assert(eventLogViewSql.Contains("COALESCE([user].UserName, eventLog.InsertedBy) AS InsertedBy", StringComparison.Ordinal)
     && eventLogViewSql.Contains("LEFT JOIN Usr.tbUser", StringComparison.Ordinal),
     "The Event Viewer exposes internal user IDs instead of resolving available user names.");
@@ -2254,6 +2334,8 @@ Assert(eventLogCleardownSql.Contains("@CutoffOn DATETIME", StringComparison.Ordi
     "Event Log cleanup is ambiguously presented as archival, uses an approximate cutoff or provides no counted completion feedback.");
 var nodeDataInitSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
     "Stored Procedures", "proc_NodeDataInit.sql"));
+var liveResetGuardAt = nodeDataInitSql.IndexOf("THROW 51324", StringComparison.Ordinal);
+var nodeResetTransactionAt = nodeDataInitSql.IndexOf("BEGIN TRAN", StringComparison.Ordinal);
 var optionsResetAt = nodeDataInitSql.IndexOf("DELETE FROM App.tbOptions", StringComparison.Ordinal);
 var versionNormalisationAt = nodeDataInitSql.IndexOf("UPDATE Cash.tbCategoryVersion", optionsResetAt,
     StringComparison.Ordinal);
@@ -2272,6 +2354,17 @@ var lockTimestampResetAt = nodeDataInitSql.IndexOf("SubmissionLockedOn = NULL", 
     StringComparison.Ordinal);
 Assert(!nodeDataInitSql.Contains("App.tbInstall", StringComparison.Ordinal)
     && !nodeDataInitSql.Contains("@SQLBuild", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("@ClearOperationalHistory bit = 0", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("IF @ClearOperationalHistory <> 0", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("DELETE FROM App.tbExecution", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("DELETE FROM App.tbEventLog", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("WHERE RegisterName NOT IN", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("UPDATE App.tbRegister", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("UPDATE Invoice.tbType", StringComparison.Ordinal)
+    && !nodeDataInitSql.Contains("DELETE FROM Invoice.tbType", StringComparison.Ordinal)
+    && nodeDataInitSql.Contains("EXEC App.proc_ErrorLog;\r\n\tTHROW;", StringComparison.Ordinal)
+    && setupPanelSource.Contains("InitializeNode(clearOperationalHistory: _editor.IsLive)", StringComparison.Ordinal)
+    && liveResetGuardAt >= 0 && liveResetGuardAt < nodeResetTransactionAt
     && optionsResetAt >= 0
     && versionNormalisationAt > optionsResetAt
     && rootResetAt > versionNormalisationAt
@@ -2281,7 +2374,7 @@ Assert(!nodeDataInitSql.Contains("App.tbInstall", StringComparison.Ordinal)
     && lockReferenceResetAt > versionNormalisationAt && lockReferenceResetAt < rootResetAt
     && lockHashResetAt > versionNormalisationAt && lockHashResetAt < rootResetAt
     && lockTimestampResetAt > versionNormalisationAt && lockTimestampResetAt < rootResetAt,
-    "Full-node reset can issue a schema build or still deletes immutable retained versions without first invalidating their submission locks.");
+    "Full-node reset can bypass the live-tenant guard, issue a schema build or delete immutable retained versions without first invalidating their submission locks.");
 var categoryTreeMigrationPath = Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "Scripts",
     "DB4 cat change control migration script.sql");
 var categoryTreeMigrationBytes = File.ReadAllBytes(categoryTreeMigrationPath);

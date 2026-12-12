@@ -17,6 +17,7 @@
 @inject NodeContext NodeContext
 @inject IExecutionQueue ExecutionQueue
 @inject IExecutionRuntimeState ExecutionRuntimeState
+@inject ISyntheticDatasetPolicy SyntheticDatasetPolicy
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject UserManager<TradeControlWebUser> UserManager
 
@@ -535,22 +536,34 @@
             var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
             var user = await UserManager.GetUserAsync(authState.User);
 
-            if (user is not null)
+            if (user is null)
             {
-                queuedBy = await NodeContext.GetUserId(user.Id);
-
-                if (string.IsNullOrWhiteSpace(queuedBy))
-                    queuedBy = null;
+                _errorMessage = "Your signed-in account is no longer registered for this business. Sign out, sign in again, and retry.";
+                return;
             }
+
+            queuedBy = await NodeContext.GetUserId(user.Id);
+            if (string.IsNullOrWhiteSpace(queuedBy))
+            {
+                _errorMessage = "Your signed-in account is not linked to an enabled business profile. Complete the user profile before generating demonstration data.";
+                return;
+            }
+
+            await SyntheticDatasetPolicy.DemandAllowedAsync("queue request", queuedBy);
 
             _executionCode = await ExecutionQueue.EnqueueAsync(
                 NodeEnum.ExecutionType.SyntheticDataset,
                 JsonSerializer.Serialize(executionArguments),
+                authState.User,
                 queuedBy);
 
             await LoadExecutionStateAsync(_executionCode);
             _view = DemoDataView.Status;
             StartPolling();
+        }
+        catch (SyntheticDatasetNotAllowedException ex)
+        {
+            _errorMessage = ex.Message;
         }
         catch (Exception ex)
         {

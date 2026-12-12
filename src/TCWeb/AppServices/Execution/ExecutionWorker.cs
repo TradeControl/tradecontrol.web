@@ -195,8 +195,13 @@ namespace TradeControl.Web.AppServices.Execution
                 execution.ExecutionStatusCode = (short)NodeEnum.ExecutionStatus.Failed;
                 execution.CompletedOn = DateTime.Now;
                 var failureType = e.GetBaseException().GetType().Name;
-                execution.ErrorMessage = $"Execution failed ({failureType}).";
-                execution.ProgressMessage = "Execution failed.";
+                var policyRefusal = e.GetBaseException() as SyntheticDatasetNotAllowedException;
+                execution.ErrorMessage = policyRefusal is null
+                    ? $"Execution failed ({failureType})."
+                    : SyntheticDatasetNotAllowedException.SafeMessage;
+                execution.ProgressMessage = policyRefusal is null
+                    ? "Execution failed."
+                    : "Synthetic dataset request refused.";
 
                 executionRuntimeState.SetFailed(
                     execution.ExecutionCode,

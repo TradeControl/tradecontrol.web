@@ -1,11 +1,16 @@
 @using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.JSInterop
+@using TradeControl.Web.Authorization
 @using TradeControl.Web.AppServices
 @using TradeControl.Web.AppServices.DatabaseCapacity
+@using TradeControl.Web.AppServices.Execution
 @using TradeControl.Web.Pages.Admin.Manager.Components
 
 @inject Wangkanai.Detection.Services.IDetectionService Detection
 @inject IDatabaseCapacityProvider DatabaseCapacityProvider
+@inject ISyntheticDatasetPolicy SyntheticDatasetPolicy
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <div class="tc-tree-manager">
     <div class="tc-tree-manager-frame border rounded bg-white p-2">
@@ -237,7 +242,7 @@
                     </div>
                 </div>
             }
-            else if (_selected == ManagerTreeHost.ManagerNode.DemoData)
+            else if (ShowSyntheticDemoData && _selected == ManagerTreeHost.ManagerNode.DemoData)
             {
                 <div class="d-flex flex-column" style="min-height:0; height:100%;">
                     <div class="d-flex align-items-center justify-content-between mb-2">
@@ -321,6 +326,7 @@
                                          RootLabel="@_companyName"
                                          IsMobile="true"
                                          ShowDatabaseCapacity="@ShowDatabaseCapacity"
+                                         ShowSyntheticDemoData="@ShowSyntheticDemoData"
                                          InitialSelectedNode="@_selected"
                                          InitialContentType="@_selectedContentType"
                                          InitialTemplateKey="@_initialTemplateKey"
@@ -343,6 +349,7 @@
                                              RootLabel="@_companyName"
                                              IsMobile="false"
                                              ShowDatabaseCapacity="@ShowDatabaseCapacity"
+                                             ShowSyntheticDemoData="@ShowSyntheticDemoData"
                                              InitialSelectedNode="@_selected"
                                              InitialContentType="@_selectedContentType"
                                              InitialTemplateKey="@_initialTemplateKey"
@@ -374,6 +381,7 @@
     [Parameter] public string CompanyName { get; set; } = "Business";
     [Parameter] public bool IsInitialSetup { get; set; }
     private bool ShowDatabaseCapacity => DatabaseCapacityProvider.SupportsScaling;
+    private bool ShowSyntheticDemoData => _isAdministrator && _syntheticDatasetAllowed && !IsInitialSetup;
 
     private bool _isMobile;
     private string _companyName = "Business";
@@ -384,6 +392,8 @@
     private string? _initialTemplateKey;
     private short? _initialEventType;
     private int _fileTransferPageSize = 25;
+    private bool _syntheticDatasetAllowed;
+    private bool _isAdministrator;
 
     private ManagerTreeHost.TemplateSelection? _templateSelection;
 
@@ -428,7 +438,7 @@
     <SetupPanel IsInitialSetup="@IsInitialSetup" />
 </div>,
 
-        ManagerTreeHost.ManagerNode.DemoData =>
+        ManagerTreeHost.ManagerNode.DemoData when ShowSyntheticDemoData =>
             @<div class="bg-white border rounded p-2 d-flex flex-column h-100" style="min-height:0;">
     <DemoDataPanel />
 </div>,
@@ -542,7 +552,7 @@
     private ManagerTreeHost? _treeHost;
     private DotNetObjectReference<ManagerShell>? _dotNetRef;
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         _companyName = CompanyName;
         _isMobile = Detection?.Device?.Type == Wangkanai.Detection.Models.Device.Mobile;
@@ -563,6 +573,22 @@
 
         if (!ShowDatabaseCapacity && _selected == ManagerTreeHost.ManagerNode.CapacityAzure)
             _selected = ManagerTreeHost.ManagerNode.Root;
+
+        if (!IsInitialSetup)
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            _isAdministrator = authState.User.IsInRole(Constants.AdministratorsRole);
+            _syntheticDatasetAllowed = _isAdministrator
+                && await SyntheticDatasetPolicy.IsAllowedAsync();
+        }
+        else
+        {
+            _isAdministrator = false;
+            _syntheticDatasetAllowed = false;
+        }
+
+        if (!ShowSyntheticDemoData && _selected == ManagerTreeHost.ManagerNode.DemoData)
+            _selected = ManagerTreeHost.ManagerNode.Setup;
 
         if (qs.TryGetValue("returnNode", out var returnNodeValue))
         {
@@ -652,6 +678,9 @@
 
     private Task HandleNodeSelectedAsync(ManagerTreeHost.ManagerNode node)
     {
+        if (node == ManagerTreeHost.ManagerNode.DemoData && !ShowSyntheticDemoData)
+            node = ManagerTreeHost.ManagerNode.Setup;
+
         var previousNode = _selected;
         _selected = node;
         _iframeSrc = null;

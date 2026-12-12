@@ -16,16 +16,19 @@ namespace TradeControl.Web.AppServices.Execution
         readonly IExecutionRuntimeState ExecutionRuntimeState;
         readonly IFileProvider FileProvider;
         readonly IBusinessClock BusinessClock;
+        readonly ISyntheticDatasetPolicy SyntheticDatasetPolicy;
 
         public SyntheticDatasetExecutionHandler(NodeContext nodeContext,
             IExecutionRuntimeState executionRuntimeState,
             IFileProvider fileProvider,
-            IBusinessClock businessClock)
+            IBusinessClock businessClock,
+            ISyntheticDatasetPolicy syntheticDatasetPolicy)
         {
             NodeContext = nodeContext;
             ExecutionRuntimeState = executionRuntimeState;
             FileProvider = fileProvider;
             BusinessClock = businessClock;
+            SyntheticDatasetPolicy = syntheticDatasetPolicy;
         }
 
         public NodeEnum.ExecutionType ExecutionType => NodeEnum.ExecutionType.SyntheticDataset;
@@ -36,6 +39,9 @@ namespace TradeControl.Web.AppServices.Execution
 
             if (arguments == null)
                 throw new InvalidOperationException("Execution arguments are missing or invalid.");
+
+            await SyntheticDatasetPolicy.DemandAllowedAsync(
+                "execution", execution.QueuedBy, cancellationToken);
 
             execution.ProgressMessage = "Installing synthetic dataset...";
             ExecutionRuntimeState.UpdateProgress(execution.ExecutionCode, execution.ProgressMessage);

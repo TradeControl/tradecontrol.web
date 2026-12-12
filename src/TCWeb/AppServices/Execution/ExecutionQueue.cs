@@ -1,6 +1,9 @@
 using System;
+using System.Security;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using TradeControl.Web.Authorization;
 using TradeControl.Web.Data;
 using TradeControl.Web.Models;
 
@@ -10,15 +13,28 @@ namespace TradeControl.Web.AppServices.Execution
     {
         readonly NodeContext NodeContext;
         readonly IExecutionRuntimeState ExecutionRuntimeState;
+        readonly ISyntheticDatasetPolicy SyntheticDatasetPolicy;
 
-        public ExecutionQueue(NodeContext nodeContext, IExecutionRuntimeState executionRuntimeState)
+        public ExecutionQueue(NodeContext nodeContext, IExecutionRuntimeState executionRuntimeState,
+            ISyntheticDatasetPolicy syntheticDatasetPolicy)
         {
             NodeContext = nodeContext;
             ExecutionRuntimeState = executionRuntimeState;
+            SyntheticDatasetPolicy = syntheticDatasetPolicy;
         }
 
-        public async Task<string> EnqueueAsync(NodeEnum.ExecutionType executionType, string arguments, string queuedBy = null)
+        public async Task<string> EnqueueAsync(NodeEnum.ExecutionType executionType, string arguments,
+            ClaimsPrincipal principal, string queuedBy = null)
         {
+            if (executionType == NodeEnum.ExecutionType.SyntheticDataset)
+            {
+                if (principal?.Identity?.IsAuthenticated != true
+                    || !principal.IsInRole(Constants.AdministratorsRole))
+                    throw new SecurityException("Administrator permission is required to generate synthetic data.");
+
+                await SyntheticDatasetPolicy.DemandAllowedAsync("queue request", queuedBy);
+            }
+
             string executionCode;
 
             do

@@ -463,6 +463,9 @@ namespace TradeControl.Web.Data
 
         public async Task<string> GetUserId(string aspnetId)
         {
+            if (string.IsNullOrWhiteSpace(aspnetId))
+                return string.Empty;
+
             try
             {
                 var _aspnetId = new SqlParameter()
@@ -510,6 +513,9 @@ namespace TradeControl.Web.Data
 
         public async Task<string> GetUserName(string aspnetId)
         {
+            if (string.IsNullOrWhiteSpace(aspnetId))
+                return string.Empty;
+
             try
             {
                 var _aspnetId = new SqlParameter()
@@ -544,7 +550,7 @@ namespace TradeControl.Web.Data
                     _connection.Close();
                 }
 
-                return (string)_userName.Value;
+                return _userName.Value is string userName ? userName : string.Empty;
 
             }
             catch (Exception e)
@@ -2658,7 +2664,7 @@ namespace TradeControl.Web.Data
         #endregion
 
         #region config
-        public async Task InitializeNode()
+        public async Task InitializeNode(bool clearOperationalHistory = false)
         {
             try
             {
@@ -2670,6 +2676,10 @@ namespace TradeControl.Web.Data
                     command.CommandText = "App.proc_NodeDataInit";
                     command.CommandType = CommandType.StoredProcedure;
                     command.CommandTimeout = 300;
+                    command.Parameters.Add(new SqlParameter("@ClearOperationalHistory", SqlDbType.Bit)
+                    {
+                        Value = clearOperationalHistory
+                    });
                     await command.ExecuteNonQueryAsync();
                 }
 
@@ -2692,7 +2702,8 @@ namespace TradeControl.Web.Data
                                     string vatNumber,
                                     string calendarCode,
                                     string jurisdictionCode,
-                                    string uocName)
+                                    string uocName,
+                                    bool isLive = true)
         {
             try
             {
@@ -2777,6 +2788,12 @@ namespace TradeControl.Web.Data
                     p12.ParameterName = "@UnitOfCharge";
                     p12.Value = unitOfCharge;
                     command.Parameters.Add(p12);
+
+                    SqlParameter p13 = command.CreateParameter();
+                    p13.DbType = DbType.Boolean;
+                    p13.ParameterName = "@IsLive";
+                    p13.Value = isLive;
+                    command.Parameters.Add(p13);
 
                     await command.ExecuteNonQueryAsync();
 

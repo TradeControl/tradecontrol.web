@@ -55,7 +55,7 @@
                     </button>
                 </div>
 
-                @if (_setupExpanded)
+                @if (_setupExpanded && ShowSyntheticDemoData)
                 {
                     <div class="ps-3">
                         <button type="button"
@@ -371,6 +371,9 @@
 
         _selected = InitialSelectedNode;
 
+        if (!ShowSyntheticDemoData && _selected == ManagerNode.DemoData)
+            _selected = ManagerNode.Setup;
+
         if (_selected == ManagerNode.FileTransferContentType && !string.IsNullOrWhiteSpace(InitialContentType))
             _selectedContentType = InitialContentType;
 
@@ -467,6 +470,7 @@
     [Parameter] public string RootLabel { get; set; } = "Business";
     [Parameter] public bool IsMobile { get; set; }
     [Parameter] public bool ShowDatabaseCapacity { get; set; }
+    [Parameter] public bool ShowSyntheticDemoData { get; set; }
 
     [Parameter] public ManagerNode InitialSelectedNode { get; set; } = ManagerNode.Root;
     [Parameter] public string? InitialContentType { get; set; }
@@ -526,6 +530,9 @@
 
     private async Task SelectDemoDataAsync()
     {
+        if (!ShowSyntheticDemoData)
+            return;
+
         _selected = ManagerNode.DemoData;
         _selectedContentType = null;
         _setupExpanded = true;

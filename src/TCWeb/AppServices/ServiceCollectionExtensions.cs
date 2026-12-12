@@ -327,6 +327,7 @@ namespace TradeControl.Web.AppServices
 
             services.AddSingleton<ExecutionRuntimeStore>();
             services.AddScoped<IExecutionRuntimeState, ExecutionRuntimeState>();
+            services.AddScoped<ISyntheticDatasetPolicy, SyntheticDatasetPolicy>();
             services.AddScoped<IExecutionQueue, ExecutionQueue>();
             services.AddScoped<IExecutionHandler, SyntheticDatasetExecutionHandler>();
             services.AddHostedService<ExecutionWorker>();

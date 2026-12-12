@@ -38,6 +38,7 @@ namespace TradeControl.Web.Models
 
         public short TaxHorizon { get; set; }
         public bool IsAutoOffsetDays { get; set; }
+        public bool IsLive { get; set; }
 
         [Required]
         [StringLength(10)]

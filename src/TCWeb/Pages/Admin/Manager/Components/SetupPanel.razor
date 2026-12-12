@@ -35,6 +35,22 @@
             </div>
         </div>
     }
+    else if (!IsInitialSetup && _isExistingLiveTenant)
+    {
+        <div class="border rounded bg-white p-4">
+            <div class="d-flex align-items-start gap-3">
+                <div class="text-success fs-4">
+                    <i class="bi bi-shield-lock-fill" aria-hidden="true"></i>
+                </div>
+                <div>
+                    <div class="fw-semibold fs-5">Live business data is protected</div>
+                    <div class="text-muted mt-1">
+                        This business cannot be re-initialised from the tenant administrator. Synthetic data generation is also disabled.
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
     else if (!_showConfig)
     {
         <div class="border rounded bg-white p-4">
@@ -381,15 +397,53 @@
                         </div>
 
                         <div class="col-12">
-                            <div class="d-flex gap-2">
-                                <button type="submit" class="btn btn-primary" disabled="@_isSaving">
-                                    @(_isSaving ? "Initialising…" : "Initialise")
-                                </button>
-                                @if (!IsInitialSetup)
-                                {
+                            @if (IsInitialSetup)
+                            {
+                                <div class="border rounded bg-white p-3 mb-3">
+                                    <div class="fw-semibold mb-1">Choose how this business will be used</div>
+                                    <div class="small text-muted">
+                                        A live business protects its data from re-initialisation and synthetic generation. A demonstration business is disposable and continues to synthetic dataset creation.
+                                    </div>
+                                </div>
+                                <div class="d-grid d-sm-flex gap-2">
+                                    <button type="submit"
+                                            class="btn btn-primary"
+                                            disabled="@_isSaving"
+                                            @onclick="() => SelectCommissioningMode(true)">
+                                        @(_isSaving ? "Initialising…" : "Create live business")
+                                    </button>
+                                    <button type="submit"
+                                            class="btn btn-outline-primary"
+                                            disabled="@_isSaving"
+                                            @onclick="() => SelectCommissioningMode(false)">
+                                        @(_isSaving ? "Initialising…" : "Create demonstration business")
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="alert alert-warning mb-3" role="note">
+                                    <div class="fw-semibold">Going live starts with clean business data</div>
+                                    <div class="small mt-1">
+                                        The demonstration organisations and transactions will be permanently removed. The replacement business will be protected from re-initialisation and synthetic data generation.
+                                    </div>
+                                </div>
+                                <div class="d-grid d-sm-flex gap-2">
+                                    <button type="submit"
+                                            class="btn btn-success"
+                                            disabled="@_isSaving"
+                                            @onclick="() => SelectCommissioningMode(true)">
+                                        @(_isSaving ? "Initialising…" : "Go live with clean business")
+                                    </button>
+                                    <button type="submit"
+                                            class="btn btn-outline-primary"
+                                            disabled="@_isSaving"
+                                            @onclick="() => SelectCommissioningMode(false)">
+                                        @(_isSaving ? "Initialising…" : "Re-initialise demonstration business")
+                                    </button>
                                     <button type="button" class="btn btn-outline-secondary" @onclick="CancelAsync">Cancel</button>
-                                }
-                            </div>
+                                </div>
+                            }
                         </div>
                     </div>
                 </EditForm>
@@ -528,6 +582,8 @@
         [Display(Name = "VAT Registered")]
         public bool IsVatRegistered { get; set; }
 
+        public bool IsLive { get; set; } = true;
+
         [Range(typeof(decimal), "0.01", "9999999999999999", ErrorMessage = "Expected annual profit must be greater than zero.")]
         [Display(Name = "Expected Annual Profit")]
         public decimal? ExpectedAnnualProfit { get; set; }
@@ -548,6 +604,7 @@
     private bool _showConfig;
     private bool _isLoading = true;
     private bool _isSaving;
+    private bool _isExistingLiveTenant = true;
     private string? _errorMessage;
 
     private string SelectedTemplateDescription =>
@@ -638,6 +695,7 @@
             var currentUserName = await profile.UserName(currentUserId);
             var company = await NodeContext.Usr_Doc.Take(1).SingleOrDefaultAsync();
             var options = await NodeContext.App_tbOptions.Take(1).SingleOrDefaultAsync();
+            _isExistingLiveTenant = options?.IsLive ?? true;
             var monthName = await (from year in NodeContext.App_tbYears
                                    join month in NodeContext.App_tbMonths
                                        on year.StartMonth equals month.MonthNumber
@@ -675,7 +733,8 @@
                         .Where(item => item.UnitOfCharge == options.UnitOfCharge)
                         .Select(item => item.UocName)
                         .FirstOrDefaultAsync() ?? _uocNames.FirstOrDefault() ?? string.Empty,
-                IsVatRegistered = false
+                IsVatRegistered = false,
+                IsLive = options?.IsLive ?? true
             };
 
             await ApplyTemplateDefaultsAsync();
@@ -717,7 +776,8 @@
                     ?? _uocNames.FirstOrDefault()
                     ?? string.Empty,
                 EmailAddress = authState.User.Identity?.Name ?? string.Empty,
-                IsVatRegistered = false
+                IsVatRegistered = false,
+                IsLive = true
             };
 
             await ApplyTemplateDefaultsAsync();
@@ -728,6 +788,11 @@
     {
         _showConfig = true;
         return Task.CompletedTask;
+    }
+
+    private void SelectCommissioningMode(bool isLive)
+    {
+        _editor.IsLive = isLive;
     }
 
     private Task ToggleVatAsync()
@@ -788,7 +853,7 @@
             // A pristine database was already seeded before the first Identity
             // registration. Only an explicit reinitialisation should wipe it again.
             if (!IsInitialSetup)
-                await NodeContext.InitializeNode();
+                await NodeContext.InitializeNode(clearOperationalHistory: _editor.IsLive);
 
             var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
             var identityUser = await UserManager.GetUserAsync(authState.User);
@@ -805,7 +870,8 @@
                 vatNumber: _editor.VatNumber,
                 calendarCode: _editor.CalendarCode,
                 jurisdictionCode: _editor.JurisdictionCode,
-                uocName: _editor.UocName);
+                uocName: _editor.UocName,
+                isLive: _editor.IsLive);
 
             var monthNumber = await NodeContext.App_tbMonths
                 .Where(item => item.MonthName == _editor.MonthName)
@@ -832,9 +898,11 @@
             var templateManager = new TemplateManager(NodeContext, FileProvider);
             await templateManager.InitialiseBootstrap();
 
-            NavigationManager.NavigateTo(
-                IsInitialSetup ? "/" : "/Identity/Account/SignOutAndRegister",
-                forceLoad: true);
+            var destination = IsInitialSetup
+                ? _editor.IsLive ? "/" : "/Admin/Manager/Index?node=DemoData"
+                : "/Identity/Account/SignOutAndRegister";
+
+            NavigationManager.NavigateTo(destination, forceLoad: true);
         }
         catch (SqlException ex) when (ex.Number == 51033)
         {
