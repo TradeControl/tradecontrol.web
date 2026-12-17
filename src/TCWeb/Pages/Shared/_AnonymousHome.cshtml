@@ -1,0 +1,43 @@
+@{
+    var companyName = (ViewData["CompanyName"] as string) ?? "Trade Control";
+}
+
+<section class="tc-section overflow-hidden mb-3" aria-labelledby="anonymous-home-title">
+    <div class="row g-0 align-items-stretch">
+        <div class="col-12 col-lg-7 p-4 p-md-5">
+            <div class="text-uppercase small fw-semibold text-primary mb-3">Trade Control business portal</div>
+            <h1 id="anonymous-home-title" class="display-6 fw-semibold mb-3">@companyName</h1>
+            <p class="text-muted mb-4">
+                Sign in to continue working, or explore the public guides for help with accounting, planning
+                and configuration.
+            </p>
+            <div class="d-flex flex-column flex-sm-row gap-2">
+                <a class="btn btn-primary" asp-area="Identity" asp-page="/Account/Login">Sign in</a>
+                <a class="btn btn-outline-primary" href="https://tradecontrol.github.io/about/"
+                   target="_blank" rel="noopener noreferrer">About</a>
+            </div>
+        </div>
+        <div class="col-12 col-lg-5 p-3 p-md-4">
+            <div class="bg-white border rounded-3 h-100 p-4 shadow-sm">
+                <h2 class="h5 mb-3">Explore</h2>
+                <div class="d-grid gap-3">
+                    <a class="text-decoration-none" href="https://tradecontrol.github.io/"
+                       target="_blank" rel="noopener noreferrer">
+                        <span class="d-block fw-semibold">Documentation</span>
+                        <span class="d-block small text-muted">Administration, configuration and user guides.</span>
+                    </a>
+                    <a class="text-decoration-none" href="https://tradecontrol.github.io/system/"
+                       target="_blank" rel="noopener noreferrer">
+                        <span class="d-block fw-semibold">Customisation</span>
+                        <span class="d-block small text-muted">Branding, document templates and system setup.</span>
+                    </a>
+                    <a class="text-decoration-none" href="https://tradecontrol.github.io/docs/gallery/"
+                       target="_blank" rel="noopener noreferrer">
+                        <span class="d-block fw-semibold">Project gallery</span>
+                        <span class="d-block small text-muted">Visual interpretations of the system’s architecture.</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

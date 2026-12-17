@@ -493,6 +493,8 @@ Assert(capacityPanelSource.Contains("Capacity changes are paused.", StringCompar
     "The capacity workspace does not expose and enforce the operator kill switch.");
 var homePageSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Index.cshtml"));
 var homePageModelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Index.cshtml.cs"));
+var anonymousHomeSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Shared",
+    "_AnonymousHome.cshtml"));
 var managerShellSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
     "Manager", "ManagerShell.razor"));
 var managerTreeSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
@@ -506,15 +508,98 @@ var syntheticPolicySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", 
 var nodeContextProcSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Data", "NodeContextProc.cs"));
 var executionQueueSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "Execution", "ExecutionQueue.cs"));
+var backupRecoveryModelsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "RecoveryConfidence", "BackupRecoveryModels.cs"));
+var notManagedBackupRecoverySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "RecoveryConfidence", "NotManagedBackupRecoveryProvider.cs"));
+var azureBackupRecoverySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "RecoveryConfidence", "AzureBackupRecoveryProvider.cs"));
+var backupRecoveryPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
+    "Manager", "Components", "BackupRecoveryPanel.razor"));
+var supportRequestServiceSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "SupportWorkflow", "SupportRequestService.cs"));
+var supportWorkflowModelsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "SupportWorkflow", "SupportWorkflowModels.cs"));
+var eventViewerPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
+    "Manager", "Components", "EventViewerPanel.razor"));
+var appSettingsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "appsettings.json"));
+var backupServiceCollectionSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "ServiceCollectionExtensions.cs"));
 var capacitySafetySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "DatabaseCapacity", "DatabaseCapacitySafety.cs"));
-Assert(homePageSource.Contains("<details class=\"tc-section mb-3\">", StringComparison.Ordinal)
-       && !homePageSource.Contains("<details class=\"tc-section mb-3\" open", StringComparison.Ordinal),
+Assert(homePageSource.Contains("<details class=\"tc-section\">", StringComparison.Ordinal)
+       && homePageSource.Contains("<summary class=\"h6 mb-0\">Database capacity</summary>", StringComparison.Ordinal),
     "The homepage database-capacity summary is not collapsed by default.");
+Assert(homePageSource.Contains("id=\"home-workspace\"", StringComparison.Ordinal)
+       && homePageSource.Contains("aria-label=\"Home workspace\"", StringComparison.Ordinal)
+       && homePageSource.Contains("<summary class=\"h6 mb-0\">Business details</summary>", StringComparison.Ordinal)
+       && homePageSource.Contains("open=\"@(!Model.ShowDatabaseCapacity)\"", StringComparison.Ordinal),
+    "The authenticated homepage does not expand its sole panel and collapse panels when capacity adds a second section.");
+Assert(homePageSource.Contains("User.Identity?.IsAuthenticated != true", StringComparison.Ordinal)
+       && homePageSource.Contains("<partial name=\"_AnonymousHome\" />", StringComparison.Ordinal)
+       && homePageModelSource.Contains("User.Identity?.IsAuthenticated == true", StringComparison.Ordinal),
+    "The homepage does not separate its anonymous welcome from authenticated operational data.");
+Assert(!anonymousHomeSource.Contains("EmailAddress", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("PhoneNumber", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("CurrentPeriod", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("WebVersion", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("SqlNodeVersion", StringComparison.Ordinal)
+       && anonymousHomeSource.Contains("https://tradecontrol.github.io/about/", StringComparison.Ordinal)
+       && anonymousHomeSource.Contains("https://tradecontrol.github.io/system/", StringComparison.Ordinal)
+       && anonymousHomeSource.Contains("https://tradecontrol.github.io/docs/gallery/", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("Bring everyday operations", StringComparison.Ordinal)
+       && !anonymousHomeSource.Contains("Why Trade Control?", StringComparison.Ordinal)
+       && anonymousHomeSource.Contains("col-12 col-lg-7", StringComparison.Ordinal),
+    "The anonymous homepage exposes operational data or lacks responsive public guidance.");
 Assert(homePageModelSource.Contains("DatabaseCapacityProvider.SupportsScaling", StringComparison.Ordinal)
        && managerShellSource.Contains("ShowDatabaseCapacity => DatabaseCapacityProvider.SupportsScaling", StringComparison.Ordinal)
        && managerTreeSource.Contains("@if (ShowDatabaseCapacity)", StringComparison.Ordinal),
     "Non-Azure deployments do not hide the homepage and Admin Manager capacity surfaces.");
+Assert(backupRecoveryModelsSource.Contains("interface IBackupRecoveryProvider", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("EarliestRecoverableAtUtc", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("LatestRecoverableAtUtc", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("BackupStorageRedundancy", StringComparison.Ordinal),
+    "Backup and recovery evidence is not provider-neutral or does not represent a continuous recovery window.");
+Assert(notManagedBackupRecoverySource.Contains("SupportsEvidence => false", StringComparison.Ordinal)
+       && backupServiceCollectionSource.Contains("IBackupRecoveryProvider, NotManagedBackupRecoveryProvider", StringComparison.Ordinal)
+       && managerShellSource.Contains("ShowBackupRecovery => BackupRecoveryProvider.SupportsEvidence", StringComparison.Ordinal)
+       && managerTreeSource.Contains("@if (ShowDatabaseCapacity || ShowBackupRecovery)", StringComparison.Ordinal)
+       && managerTreeSource.Contains("@if (ShowBackupRecovery)", StringComparison.Ordinal),
+    "Non-Azure deployments initialise or expose the managed backup and recovery workspace.");
+Assert(azureBackupRecoverySource.Contains("backupShortTermRetentionPolicies/default", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("earliestRestoreDate", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("currentBackupStorageRedundancy", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("the exact latest point is not returned", StringComparison.Ordinal)
+       && !azureBackupRecoverySource.Contains("earliest.HasValue ? observedAtUtc : null", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("https://management.azure.com/.default", StringComparison.Ordinal),
+    "The Azure recovery adapter does not read recovery evidence through the managed identity boundary.");
+Assert(backupRecoveryPanelSource.Contains("restoration remains an operator-controlled service", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("does not grant restore or cutover rights", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("SubmitRecoveryAsync", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Support request history", StringComparison.Ordinal)
+       && !backupRecoveryPanelSource.Contains("BeginRestore", StringComparison.Ordinal),
+    "The recovery workspace exposes restore authority or does not use the durable support workflow.");
+Assert(supportWorkflowModelsSource.Contains("interface ISupportRequestService", StringComparison.Ordinal)
+       && supportWorkflowModelsSource.Contains("RecoverySupportRequestInput", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("INSERT Catalogue.SupportRequest", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("INSERT Catalogue.RecoveryRequest", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("INSERT Catalogue.SupportRequestEventEvidence", StringComparison.Ordinal)
+       && supportRequestServiceSource.IndexOf("COMMIT TRANSACTION", StringComparison.Ordinal)
+          < supportRequestServiceSource.IndexOf("private async Task<bool> TryNotifyAsync", StringComparison.Ordinal),
+    "Support requests are not durably recorded with typed evidence before notification is attempted.");
+Assert(supportRequestServiceSource.Contains("EventMessageTruncated", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("Snapshot(eventMessage, 4000)", StringComparison.Ordinal)
+       && !supportRequestServiceSource.Contains("Bounded(entry.EventMessage, 4000", StringComparison.Ordinal),
+    "Long Event Viewer evidence is rejected instead of being retained with an explicit truncation marker.");
+Assert(eventViewerPanelSource.Contains("ISupportRequestService", StringComparison.Ordinal)
+       && eventViewerPanelSource.Contains("SubmitEventAsync", StringComparison.Ordinal)
+       && !eventViewerPanelSource.Contains("MailSupport", StringComparison.Ordinal)
+       && !eventViewerPanelSource.Contains("SupportEmailAddress", StringComparison.Ordinal)
+       && !appSettingsSource.Contains("SupportEmailAddress", StringComparison.Ordinal),
+    "Event Viewer still bypasses the shared durable support workflow or uses a source-controlled recipient.");
+Assert(eventViewerPanelSource.Contains("if (IsBusy)", StringComparison.Ordinal)
+       && eventViewerPanelSource.Contains("disabled=\"@IsBusy\"", StringComparison.Ordinal),
+    "Event Viewer reload controls can overlap database operations on the scoped context.");
 Assert(setupPanelSource.Contains("Create live business", StringComparison.Ordinal)
        && setupPanelSource.Contains("Create demonstration business", StringComparison.Ordinal)
        && setupPanelSource.Contains("SelectCommissioningMode(true)", StringComparison.Ordinal)

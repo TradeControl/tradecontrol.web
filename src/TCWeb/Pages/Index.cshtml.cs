@@ -98,10 +98,13 @@ namespace TradeControl.Web.Pages
                 }
                 else
                 {
-                    FinancialPeriods periods = new(NodeContext);
-                    CurrentPeriod = $"{periods.ActiveYearDesc}-{periods.ActiveMonthName}";
-                    SqlNodeVersion = Configuration.GetSection("Settings")["SqlNodeVersion"];
-                    WebVersion = Configuration.GetSection("Settings")["WebVersion"];
+                    if (User.Identity?.IsAuthenticated == true)
+                    {
+                        FinancialPeriods periods = new(NodeContext);
+                        CurrentPeriod = $"{periods.ActiveYearDesc}-{periods.ActiveMonthName}";
+                        SqlNodeVersion = Configuration.GetSection("Settings")["SqlNodeVersion"];
+                        WebVersion = Configuration.GetSection("Settings")["WebVersion"];
+                    }
                     return Page();
                 }
             }
