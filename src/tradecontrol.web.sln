@@ -231,6 +231,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "approval", "approval", "{32
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "admin", "admin", "{1CE8E76D-DA00-4939-865F-D31B4D7AD5E6}"
 	ProjectSection(SolutionItems) = preProject
+		..\docs\projects\Admin\backup-recovery-confidence-workplan.md = ..\docs\projects\Admin\backup-recovery-confidence-workplan.md
 		..\docs\projects\Admin\synthetic-dataset-live-tenant-safeguard-workplan.md = ..\docs\projects\Admin\synthetic-dataset-live-tenant-safeguard-workplan.md
 	EndProjectSection
 EndProject

@@ -14,6 +14,9 @@ public sealed class DatabaseCapacityWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var delay = TimeSpan.FromSeconds(options.Value.WorkerPollSeconds);
+        // Let tenant discovery, execution recovery and readiness establish their SQL
+        // connections before the shared-host capacity sweep begins.
+        await Task.Delay(delay, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             foreach (var tenant in tenants.ListEnabled())

@@ -16,7 +16,9 @@ using TradeControl.Web.AppServices.TaxHub.CorporationTax;
 using TradeControl.Web.AppServices.TaxHub.Vat;
 using TradeControl.Web.Tenancy;
 using TradeControl.Web.Mail;
+using TradeControl.Web.AppServices.BackupRecovery;
 using TradeControl.Web.AppServices.DatabaseCapacity;
+using TradeControl.Web.AppServices.SupportWorkflow;
 using Azure.Core;
 
 namespace TradeControl.Web.AppServices
@@ -30,6 +32,12 @@ namespace TradeControl.Web.AppServices
         public static IServiceCollection AddAppServices(this IServiceCollection services,
             IConfiguration configuration)
         {
+            services.AddOptions<SupportWorkflowOptions>()
+                .Bind(configuration.GetSection(SupportWorkflowOptions.SectionName))
+                .Validate(options => !string.IsNullOrWhiteSpace(options.CatalogueConnectionStringName),
+                    "The support workflow catalogue connection name is required.")
+                .ValidateOnStart();
+            services.AddScoped<ISupportRequestService, SupportRequestService>();
             services.AddOptions<DatabaseCapacityOptions>()
                 .Bind(configuration.GetSection(DatabaseCapacityOptions.SectionName))
                 .Validate(options => options.BasicSafetyThresholdGb is > 0 and <= 1.6m,
@@ -53,17 +61,21 @@ namespace TradeControl.Web.AppServices
                 services.AddSingleton<TokenCredential>(_ => new DefaultAzureCredential(
                     new DefaultAzureCredentialOptions { ExcludeInteractiveBrowserCredential = true }));
                 services.AddHttpClient<AzureDatabaseCapacityProvider>();
+                services.AddHttpClient<AzureBackupRecoveryProvider>();
                 services.AddScoped<IAzureDatabaseCapacityTargetResolver,
                     CatalogueAzureDatabaseCapacityTargetResolver>();
                 services.AddScoped<IDatabaseCapacityRequestStore, CatalogueDatabaseCapacityRequestStore>();
                 services.AddScoped<IDatabaseCapacityProvider>(provider =>
                     provider.GetRequiredService<AzureDatabaseCapacityProvider>());
+                services.AddScoped<IBackupRecoveryProvider>(provider =>
+                    provider.GetRequiredService<AzureBackupRecoveryProvider>());
                 services.AddHostedService<DatabaseCapacityWorker>();
             }
             else
             {
                 services.AddScoped<IDatabaseCapacityRequestStore, NotManagedDatabaseCapacityRequestStore>();
                 services.AddScoped<IDatabaseCapacityProvider, NotManagedDatabaseCapacityProvider>();
+                services.AddScoped<IBackupRecoveryProvider, NotManagedBackupRecoveryProvider>();
             }
             services.AddOptions<CorporationTaxTransactionEngineOptions>()
                 .Bind(configuration.GetSection(CorporationTaxTransactionEngineOptions.SectionName))

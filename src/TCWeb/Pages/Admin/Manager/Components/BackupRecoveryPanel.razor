@@ -1,0 +1,284 @@
+@using TradeControl.Web.AppServices.BackupRecovery
+@using TradeControl.Web.AppServices.SupportWorkflow
+@using TradeControl.Web.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IBackupRecoveryProvider BackupRecoveryProvider
+@inject ISupportRequestService SupportRequestService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<div class="d-flex flex-column gap-3 overflow-auto p-2" style="min-height:0;">
+    @if (_loading)
+    {
+        <div class="alert alert-info mb-0" role="status">Checking recovery protection…</div>
+    }
+    else if (_evidence is null)
+    {
+        <div class="alert alert-warning mb-0" role="alert">
+            Recovery protection evidence could not be loaded. No restore operation has been started.
+        </div>
+    }
+    else
+    {
+        <section class="border rounded bg-white p-3">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+                <div>
+                    <h2 class="h5 mb-1">Backup and recovery confidence</h2>
+                    <p class="text-muted mb-0">Provider evidence for this tenant; restoration remains an operator-controlled service.</p>
+                </div>
+                <span class="badge @StateBadge">@StateText</span>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-lg-6">
+                    <div class="border rounded h-100 p-3">
+                        <div class="small text-uppercase text-muted mb-2">Continuous recovery window</div>
+                        @if (_evidence.EarliestRecoverableAtUtc.HasValue)
+                        {
+                            <dl class="row mb-0">
+                                <dt class="col-sm-4">Earliest</dt>
+                                <dd class="col-sm-8">@FormatTime(_evidence.EarliestRecoverableAtUtc.Value)</dd>
+                                <dt class="col-sm-4">Latest</dt>
+                                <dd class="col-sm-8">@LatestRecoveryText</dd>
+                            </dl>
+                        }
+                        else
+                        {
+                            <p class="text-muted mb-0">The provider did not return a complete recoverable window.</p>
+                        }
+                    </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                    <div class="border rounded h-100 p-3">
+                        <div class="small text-uppercase text-muted mb-2">Protection policy</div>
+                        <dl class="row mb-0">
+                            <dt class="col-sm-6">Short-term retention</dt>
+                            <dd class="col-sm-6">@RetentionText</dd>
+                            <dt class="col-sm-6">Differential interval</dt>
+                            <dd class="col-sm-6">@DifferentialText</dd>
+                            <dt class="col-sm-6">Storage redundancy</dt>
+                            <dd class="col-sm-6">@_evidence.BackupStorageRedundancy</dd>
+                            <dt class="col-sm-6">Geo-restore indication</dt>
+                            <dd class="col-sm-6">@(_evidence.GeoRestoreAvailable ? "Available" : "Not reported")</dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+
+            <div class="small text-muted mt-3">
+                @_evidence.CapabilityMessage Last checked @FormatTime(_evidence.ObservedAtUtc).
+            </div>
+        </section>
+    }
+
+    @if (_isAdministrator)
+    {
+    <section class="border rounded bg-white p-3">
+            <h2 class="h5">Request recovery assistance</h2>
+            <p>The request is durable and alerts the platform operator. It does not grant restore or cutover rights.</p>
+
+            @if (!string.IsNullOrWhiteSpace(_requestMessage))
+            {
+                <div class="alert @($"alert-{_requestTone}")" role="status">@_requestMessage</div>
+            }
+
+            <div class="row g-3">
+                <div class="col-12 col-lg-6">
+                    <label class="form-label" for="recoveryIncidentCategory">Incident category</label>
+                    <select id="recoveryIncidentCategory" class="form-select" @bind="_category">
+                        <option value="@RecoveryIncidentCategory.AccidentalDeletion">Accidental deletion</option>
+                        <option value="@RecoveryIncidentCategory.DestructiveImport">Destructive import</option>
+                        <option value="@RecoveryIncidentCategory.SyntheticDataGeneration">Synthetic data generation</option>
+                        <option value="@RecoveryIncidentCategory.SuspectedCorruption">Suspected corruption</option>
+                        <option value="@RecoveryIncidentCategory.Other">Other incident</option>
+                    </select>
+                </div>
+                <div class="col-12 col-lg-3">
+                    <label class="form-label" for="recoveryIncidentAt">Incident time (UTC)</label>
+                    <input id="recoveryIncidentAt" type="datetime-local" class="form-control"
+                           @bind-value="_incidentAtUtc" @bind-value:format="yyyy-MM-ddTHH:mm" />
+                </div>
+                <div class="col-12 col-lg-3">
+                    <label class="form-label" for="recoveryPoint">Requested recovery point (UTC)</label>
+                    <input id="recoveryPoint" type="datetime-local" class="form-control"
+                           @bind-value="_requestedPointUtc" @bind-value:format="yyyy-MM-ddTHH:mm" />
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="recoveryImpact">Known impact</label>
+                    <textarea id="recoveryImpact" class="form-control" rows="3" maxlength="2000"
+                              @bind="_impact" placeholder="Describe what changed or disappeared and when it was noticed."></textarea>
+                </div>
+                <div class="col-12">
+                    <div class="form-check mb-2">
+                        <input id="usersStillWorking" class="form-check-input" type="checkbox" @bind="_usersStillWorking" />
+                        <label class="form-check-label" for="usersStillWorking">Users are still working in the affected business</label>
+                    </div>
+                    <div class="form-check">
+                        <input id="recoveryDataLoss" class="form-check-input" type="checkbox" @bind="_dataLossAcknowledged" />
+                        <label class="form-check-label" for="recoveryDataLoss">
+                            I understand that changes made after the selected recovery point may be absent from a recovered copy.
+                        </label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <button type="button" class="btn btn-warning" disabled="@(!CanSubmit)" @onclick="SubmitRecoveryAsync">
+                        @(_submitting ? "Submitting…" : "Request recovery assistance")
+                    </button>
+                </div>
+            </div>
+    </section>
+
+    <section class="border rounded bg-white p-3">
+            <h2 class="h5">Support request history</h2>
+            @if (_historyUnavailable)
+            {
+                <div class="alert alert-warning mb-0" role="status">
+                    Support request history is temporarily unavailable. Recovery protection evidence above is unaffected.
+                </div>
+            }
+            else if (_history.Count == 0)
+            {
+                <p class="text-muted mb-0">No durable support requests have been recorded for this tenant.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead><tr><th>Requested</th><th>Reference</th><th>Type</th><th>State</th><th>Notification</th></tr></thead>
+                        <tbody>
+                        @foreach (var request in _history)
+                        {
+                            <tr>
+                                <td>@FormatTime(request.RequestedAtUtc)</td>
+                                <td><code>@request.Reference</code></td>
+                                <td>@RequestTypeText(request.RequestType)</td>
+                                <td>@request.State</td>
+                                <td>@request.NotificationState</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+    </section>
+    }
+</div>
+
+@code {
+    private BackupRecoveryEvidence? _evidence;
+    private IReadOnlyList<SupportRequestSummary> _history = [];
+    private bool _historyUnavailable;
+    private bool _isAdministrator;
+    private bool _loading = true;
+    private bool _submitting;
+    private RecoveryIncidentCategory _category = RecoveryIncidentCategory.AccidentalDeletion;
+    private DateTime _incidentAtUtc = DateTime.UtcNow;
+    private DateTime _requestedPointUtc = DateTime.UtcNow.AddMinutes(-5);
+    private string _impact = string.Empty;
+    private bool _usersStillWorking;
+    private bool _dataLossAcknowledged;
+    private string? _requestMessage;
+    private string _requestTone = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _isAdministrator = authState.User.IsInRole(Constants.AdministratorsRole);
+        try
+        {
+            _evidence = await BackupRecoveryProvider.GetEvidenceAsync();
+        }
+        catch
+        {
+            _evidence = null;
+        }
+        if (_isAdministrator)
+        {
+            try
+            {
+                await LoadHistoryAsync();
+            }
+            catch
+            {
+                _historyUnavailable = true;
+            }
+        }
+        _loading = false;
+    }
+
+    private string StateText => _evidence?.State switch
+    {
+        BackupProtectionState.Protected => _evidence.IsStale(DateTimeOffset.UtcNow) ? "Stale" : "Protected",
+        BackupProtectionState.Attention => "Attention",
+        _ => "Unavailable"
+    };
+
+    private string StateBadge => StateText switch
+    {
+        "Protected" => "text-bg-success",
+        "Stale" => "text-bg-warning",
+        "Attention" => "text-bg-warning",
+        _ => "text-bg-secondary"
+    };
+
+    private string RetentionText => _evidence?.ShortTermRetentionDays is int days ? $"{days} days" : "Not reported";
+    private string DifferentialText => _evidence?.DifferentialBackupIntervalHours is int hours ? $"Every {hours} hours" : "Not reported";
+    private string LatestRecoveryText => _evidence?.LatestRecoverableAtUtc is DateTimeOffset latest
+        ? FormatTime(latest)
+        : "Exact latest log backup point not reported by the provider";
+    private static string FormatTime(DateTimeOffset value) => value.ToLocalTime().ToString("dd MMM yyyy, HH:mm zzz");
+
+    private bool CanSubmit => !_submitting
+        && _dataLossAcknowledged
+        && !string.IsNullOrWhiteSpace(_impact)
+        && _requestedPointUtc <= _incidentAtUtc;
+
+    private async Task SubmitRecoveryAsync()
+    {
+        if (!CanSubmit) return;
+        _submitting = true;
+        _requestMessage = "Recording the recovery request…";
+        _requestTone = "info";
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var request = new RecoverySupportRequestInput(
+                _category,
+                new DateTimeOffset(DateTime.SpecifyKind(_incidentAtUtc, DateTimeKind.Utc)),
+                new DateTimeOffset(DateTime.SpecifyKind(_requestedPointUtc, DateTimeKind.Utc)),
+                _impact,
+                _usersStillWorking,
+                _dataLossAcknowledged);
+            var receipt = await SupportRequestService.SubmitRecoveryAsync(authState.User, request);
+            _requestMessage = receipt.NotificationSent
+                ? $"Recovery request {receipt.Reference} was recorded and support was notified."
+                : $"Recovery request {receipt.Reference} was recorded; support notification is pending.";
+            _requestTone = receipt.NotificationSent ? "success" : "warning";
+            _impact = string.Empty;
+            _dataLossAcknowledged = false;
+            await LoadHistoryAsync();
+        }
+        catch
+        {
+            _requestMessage = "The recovery request could not be recorded. No restore operation was started.";
+            _requestTone = "danger";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _history = await SupportRequestService.ListAsync(authState.User, 20);
+        _historyUnavailable = false;
+    }
+
+    private static string RequestTypeText(string value) => value switch
+    {
+        "Recovery" => "Recovery",
+        "EventLog" => "Event Viewer",
+        _ => value
+    };
+}

@@ -3,11 +3,13 @@
 @using Microsoft.JSInterop
 @using TradeControl.Web.Authorization
 @using TradeControl.Web.AppServices
+@using TradeControl.Web.AppServices.BackupRecovery
 @using TradeControl.Web.AppServices.DatabaseCapacity
 @using TradeControl.Web.AppServices.Execution
 @using TradeControl.Web.Pages.Admin.Manager.Components
 
 @inject Wangkanai.Detection.Services.IDetectionService Detection
+@inject IBackupRecoveryProvider BackupRecoveryProvider
 @inject IDatabaseCapacityProvider DatabaseCapacityProvider
 @inject ISyntheticDatasetPolicy SyntheticDatasetPolicy
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -150,6 +152,16 @@
                         <div class="fw-semibold text-truncate ms-2">@RightHeader</div>
                     </div>
                     <div class="flex-grow-1 border rounded bg-light p-2 d-flex flex-column" style="min-height:0;"><CapacityAzurePanel /></div>
+                </div>
+            }
+            else if (ShowBackupRecovery && _selected == ManagerTreeHost.ManagerNode.BackupRecovery)
+            {
+                <div class="d-flex flex-column" style="min-height:0; height:100%;">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <button type="button" class="tc-back-btn" @onclick="NavigateToMobileTreeAsync"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back</button>
+                        <div class="fw-semibold text-truncate ms-2">@RightHeader</div>
+                    </div>
+                    <div class="flex-grow-1 border rounded bg-light p-2 d-flex flex-column" style="min-height:0;"><BackupRecoveryPanel /></div>
                 </div>
             }
             else if (_selected == ManagerTreeHost.ManagerNode.TaxCode)
@@ -326,6 +338,7 @@
                                          RootLabel="@_companyName"
                                          IsMobile="true"
                                          ShowDatabaseCapacity="@ShowDatabaseCapacity"
+                                         ShowBackupRecovery="@ShowBackupRecovery"
                                          ShowSyntheticDemoData="@ShowSyntheticDemoData"
                                          InitialSelectedNode="@_selected"
                                          InitialContentType="@_selectedContentType"
@@ -349,6 +362,7 @@
                                              RootLabel="@_companyName"
                                              IsMobile="false"
                                              ShowDatabaseCapacity="@ShowDatabaseCapacity"
+                                             ShowBackupRecovery="@ShowBackupRecovery"
                                              ShowSyntheticDemoData="@ShowSyntheticDemoData"
                                              InitialSelectedNode="@_selected"
                                              InitialContentType="@_selectedContentType"
@@ -381,6 +395,7 @@
     [Parameter] public string CompanyName { get; set; } = "Business";
     [Parameter] public bool IsInitialSetup { get; set; }
     private bool ShowDatabaseCapacity => DatabaseCapacityProvider.SupportsScaling;
+    private bool ShowBackupRecovery => BackupRecoveryProvider.SupportsEvidence;
     private bool ShowSyntheticDemoData => _isAdministrator && _syntheticDatasetAllowed && !IsInitialSetup;
 
     private bool _isMobile;
@@ -414,6 +429,7 @@
         ManagerTreeHost.ManagerNode.TaxSettings => $"{_companyName} / Tax Settings",
         ManagerTreeHost.ManagerNode.ReportingProfiles => $"{_companyName} / Reporting Profiles",
         ManagerTreeHost.ManagerNode.CapacityAzure => $"{_companyName} / Capacity & Azure",
+        ManagerTreeHost.ManagerNode.BackupRecovery => $"{_companyName} / Backup & Recovery",
         ManagerTreeHost.ManagerNode.TaxCode => $"{_companyName} / Tax Codes",
         ManagerTreeHost.ManagerNode.TaxRates => $"{_companyName} / Tax Rates & Adjustments",
         ManagerTreeHost.ManagerNode.InvoiceSettings => $"{_companyName} / Invoice Settings",
@@ -496,6 +512,11 @@
         ManagerTreeHost.ManagerNode.CapacityAzure =>
             @<div class="bg-white border rounded p-2 d-flex flex-column h-100" style="min-height:0;">
     <CapacityAzurePanel />
+</div>,
+
+        ManagerTreeHost.ManagerNode.BackupRecovery when ShowBackupRecovery =>
+            @<div class="bg-white border rounded p-2 d-flex flex-column h-100" style="min-height:0;">
+    <BackupRecoveryPanel />
 </div>,
 
         ManagerTreeHost.ManagerNode.TaxCode =>
@@ -586,6 +607,9 @@
             _isAdministrator = false;
             _syntheticDatasetAllowed = false;
         }
+
+        if (!ShowBackupRecovery && _selected == ManagerTreeHost.ManagerNode.BackupRecovery)
+            _selected = ManagerTreeHost.ManagerNode.Root;
 
         if (!ShowSyntheticDemoData && _selected == ManagerTreeHost.ManagerNode.DemoData)
             _selected = ManagerTreeHost.ManagerNode.Setup;
@@ -680,6 +704,9 @@
     {
         if (node == ManagerTreeHost.ManagerNode.DemoData && !ShowSyntheticDemoData)
             node = ManagerTreeHost.ManagerNode.Setup;
+
+        if (node == ManagerTreeHost.ManagerNode.BackupRecovery && !ShowBackupRecovery)
+            node = ManagerTreeHost.ManagerNode.Root;
 
         var previousNode = _selected;
         _selected = node;
@@ -803,6 +830,16 @@
                 return Task.CompletedTask;
             }
 
+            if (node == ManagerTreeHost.ManagerNode.BackupRecovery)
+            {
+                var returnNode = previousNode == ManagerTreeHost.ManagerNode.BackupRecovery
+                    ? ManagerTreeHost.ManagerNode.Root
+                    : previousNode;
+
+                NavigationManager.NavigateTo($"/Admin/Manager/Index?node=BackupRecovery&returnNode={returnNode}", forceLoad: true);
+                return Task.CompletedTask;
+            }
+
             if (node == ManagerTreeHost.ManagerNode.TaxCode)
             {
                 var returnNode = previousNode == ManagerTreeHost.ManagerNode.TaxCode
@@ -872,6 +909,7 @@
             or ManagerTreeHost.ManagerNode.Periods
             or ManagerTreeHost.ManagerNode.TaxSettings
             or ManagerTreeHost.ManagerNode.ReportingProfiles
+            or ManagerTreeHost.ManagerNode.BackupRecovery
             or ManagerTreeHost.ManagerNode.TaxCode
             or ManagerTreeHost.ManagerNode.TaxRates
             or ManagerTreeHost.ManagerNode.Host

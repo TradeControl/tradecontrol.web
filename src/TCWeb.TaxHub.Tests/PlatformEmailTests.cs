@@ -52,6 +52,32 @@ internal static class PlatformEmailTests
         Assert(!invoiceFactory.Contains("HasMailHost", StringComparison.Ordinal)
                && !invoiceFactory.Contains("MailHost()", StringComparison.Ordinal),
             "Invoice document rendering has become coupled to email delivery configuration.");
+        var supportStart = templateManager.IndexOf(
+            "public async Task<MailDocument> GetSupportRequest", StringComparison.Ordinal);
+        var supportEnd = templateManager.IndexOf(
+            "public async Task<MailDocument> GetUserRegistration", supportStart, StringComparison.Ordinal);
+        var supportFactory = templateManager[supportStart..supportEnd];
+        Assert(supportFactory.Contains("AddTemplateImages(mailDocument, templateId)", StringComparison.Ordinal),
+            "Support mail does not embed images assigned to its template.");
+        var supportWorkflow = File.ReadAllText(Path.Combine(
+            root, "src", "TCWeb", "AppServices", "SupportWorkflow", "SupportRequestService.cs"));
+        Assert(supportWorkflow.Contains("GetSupportDocumentAsync()", StringComparison.Ordinal)
+               && supportWorkflow.Contains("hostEnvironment.WebRootPath", StringComparison.Ordinal)
+               && supportWorkflow.Contains("support_logo.png", StringComparison.Ordinal),
+            "Platform support mail does not replace the tenant logo with its packaged email-sized asset.");
+        var supportLogo = Path.Combine(
+            root, "src", "TCWeb", "wwwroot", "content", "email", "support_logo.png");
+        Assert(File.Exists(supportLogo) && new FileInfo(supportLogo).Length > 0,
+            "The email-sized support logo is unavailable.");
+        var supportTemplate = File.ReadAllText(Path.Combine(
+            root, "src", "TCWeb", "wwwroot", "content", "templates", "support_request.html"));
+        Assert(supportTemplate.Contains("table-layout: fixed", StringComparison.Ordinal)
+               && supportTemplate.Contains("class=\"message\"", StringComparison.Ordinal)
+               && supportTemplate.Contains("overflow-wrap: anywhere", StringComparison.Ordinal)
+               && supportTemplate.Contains("padding: 14px 16px", StringComparison.Ordinal)
+               && supportTemplate.Contains("width=\"220\" height=\"51\"", StringComparison.Ordinal)
+               && supportTemplate.Contains("mso-line-height-rule:exactly", StringComparison.Ordinal),
+            "Support mail does not provide readable spacing and wrapping for long evidence.");
 
         var hostPanel = File.ReadAllText(Path.Combine(
             root, "src", "TCWeb", "Pages", "Admin", "Manager", "Components", "HostPanel.razor"));
@@ -165,10 +191,16 @@ internal static class PlatformEmailTests
 
         var eventViewerPanel = File.ReadAllText(Path.Combine(
             root, "src", "TCWeb", "Pages", "Admin", "Manager", "Components", "EventViewerPanel.razor"));
-        Assert(eventViewerPanel.Contains(
-                "PlatformEmailSender.IsConfigured || await nodeSettings.MailHost() is not null",
-                StringComparison.Ordinal),
-            "Support readiness does not recognise the platform email route.");
+        Assert(eventViewerPanel.Contains("ISupportRequestService", StringComparison.Ordinal)
+               && eventViewerPanel.Contains("SubmitEventAsync", StringComparison.Ordinal)
+               && !eventViewerPanel.Contains("PlatformEmailSender", StringComparison.Ordinal),
+            "Event Viewer does not route support submission through the shared durable workflow.");
+        Assert(eventViewerPanel.Contains("private bool _isSubmittingSupport;", StringComparison.Ordinal)
+               && eventViewerPanel.Contains("disabled=\"@IsBusy\"", StringComparison.Ordinal)
+               && eventViewerPanel.Contains("Recording the support request…", StringComparison.Ordinal)
+               && eventViewerPanel.Contains("<span>Submitting…</span>", StringComparison.Ordinal)
+               && eventViewerPanel.Contains("await Task.Yield()", StringComparison.Ordinal),
+            "Event Viewer does not provide immediate single-flight feedback while a support request is submitted.");
 
         return assertions;
     }

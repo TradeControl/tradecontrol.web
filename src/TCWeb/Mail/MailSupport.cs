@@ -38,10 +38,10 @@ namespace TradeControl.Web.Mail
 
                 await WriteCompanyDetails();
 
+                if (string.IsNullOrWhiteSpace(LogCode))
+                    throw new InvalidOperationException("An Event Viewer reference is required.");
                 var log = await NodeContext.App_tbEventLogs.FirstAsync(l => l.LogCode == LogCode);
-                Document.Arguments.Add("LogCode", log.LogCode);
-                Document.Arguments.Add("EventMessage", WebUtility.HtmlEncode(log.EventMessage));
-                Document.Arguments.Add("Note", WebUtility.HtmlEncode(note));
+                WriteRequestDetails(log.LogCode, log.EventMessage, note);
 
                 await SendDocument(Document);
             }
@@ -50,6 +50,33 @@ namespace TradeControl.Web.Mail
                 await NodeContext.ErrorLog(e);
                 throw;
             }
+        }
+
+        public async Task SendRequest(string emailAddress, string requestReference,
+            string message, string note)
+        {
+            try
+            {
+                Document.Name = emailAddress;
+                Document.EmailTo = emailAddress;
+                Document.Subject = $"support {requestReference}";
+
+                await WriteCompanyDetails();
+                WriteRequestDetails(requestReference, message, note);
+                await SendDocument(Document);
+            }
+            catch (Exception e)
+            {
+                await NodeContext.ErrorLog(e);
+                throw;
+            }
+        }
+
+        private void WriteRequestDetails(string reference, string message, string note)
+        {
+            Document.Arguments.Add("LogCode", WebUtility.HtmlEncode(reference));
+            Document.Arguments.Add("EventMessage", WebUtility.HtmlEncode(message));
+            Document.Arguments.Add("Note", WebUtility.HtmlEncode(note));
         }
 
         private async Task WriteCompanyDetails()

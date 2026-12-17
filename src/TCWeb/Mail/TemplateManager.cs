@@ -437,21 +437,7 @@ namespace TradeControl.Web.Mail
             foreach (int attachmentId in attachments)
                 mailDocument.Attachments.Add(await GetDocumentFromId(attachmentId));
 
-            var images = await NodeContext.Web_tbTemplateImages
-                                    .Where(t => t.TemplateId == templateId)
-                                    .Select(t => t.ImageTag).ToListAsync();
-
-            foreach (string imageTag in images)
-            {
-                var fileInfo = await GetImageFromTag(imageTag);
-
-                MailImage mailImage = new() {
-                    Tag = imageTag,
-                    FileName = fileInfo.PhysicalPath
-                };
-
-                mailDocument.Images.Add(mailImage);
-            }
+            await AddTemplateImages(mailDocument, templateId);
 
             return mailDocument;
         }
@@ -480,8 +466,10 @@ namespace TradeControl.Web.Mail
                 if (options == null || options.SupportRequestTemplateId == null)
                     throw new Exception("Support request template not configured.");
 
-                var fileInfo = await GetTemplateFromId(options.SupportRequestTemplateId.Value);
+                var templateId = options.SupportRequestTemplateId.Value;
+                var fileInfo = await GetTemplateFromId(templateId);
                 MailDocument mailDocument = new() { TemplateFileName = fileInfo.PhysicalPath };
+                await AddTemplateImages(mailDocument, templateId);
                 mailDocument.Settings = await GetTenantMailSettings();
                 return mailDocument;
             }
@@ -489,6 +477,24 @@ namespace TradeControl.Web.Mail
             {
                 await NodeContext.ErrorLog(e);
                 throw;
+            }
+        }
+
+        private async Task AddTemplateImages(MailDocument mailDocument, int templateId)
+        {
+            var imageTags = await NodeContext.Web_tbTemplateImages
+                .Where(item => item.TemplateId == templateId)
+                .Select(item => item.ImageTag)
+                .ToListAsync();
+
+            foreach (var imageTag in imageTags)
+            {
+                var fileInfo = await GetImageFromTag(imageTag);
+                mailDocument.Images.Add(new MailImage
+                {
+                    Tag = imageTag,
+                    FileName = fileInfo.PhysicalPath
+                });
             }
         }
 
