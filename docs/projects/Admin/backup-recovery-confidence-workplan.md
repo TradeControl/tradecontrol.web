@@ -48,11 +48,11 @@ Provider-owned restore/correlation material remains outside the tenant-submitted
 - Event Viewer reload controls now serialise scoped-context reads; the transient concurrent-load error exposed during the proof cannot be recreated by overlapping refresh/filter actions.
 - A read-only catalogue comparison proved the tenant partition: B1 had zero support requests while B8 had twelve (one recovery and eleven Event Viewer). The application history query binds `Catalogue.SupportRequest.TenantReference` to `ITenantContext.RequiredTenant.TenantId`; regression coverage now fixes that boundary.
 - The deployed B8 workspace passed a 390 x 844 viewport check. The document had no horizontal overflow, recovery controls remained within the content column and the history table used its own responsive horizontal container. No additional support request was submitted for this presentation proof.
-- All twelve existing B8 notification records were `Sent` on their first attempt. The committed-request/email-failure proof therefore remains open; it was not manufactured by disrupting the working sandbox recipient at the end of the session.
+- All twelve existing B8 notification records were `Sent` on their first attempt, so the working sandbox recipient was not disrupted to manufacture a live failure.
+- An automated controlled-failure proof now runs the production commit-before-notify orchestration with a test-only sender that always fails. It proves the durable result survives, notification is attempted only after commit and the delivery is marked `Failed` with `DeliveryFailed`. A second case proves that even failure of the notification-state write cannot obscure the committed request. The boundary suite passes with 603 assertions.
 
 ## Remaining proving slices
 
-1. Prove the committed-request/email-failure path against a controlled failing sender. Tenant isolation and mobile presentation are proven.
-2. Add the operator surface/API for controlled state transitions and public notes.
-3. Add a retry worker for pending/failed notifications, with bounded attempts and operator visibility.
-4. Add long-term-retention and recovery-drill evidence without describing PITR as scheduled snapshots.
+1. Add the operator surface/API for controlled state transitions and public notes.
+2. Add a retry worker for pending/failed notifications, with bounded attempts and operator visibility.
+3. Add long-term-retention and recovery-drill evidence without describing PITR as scheduled snapshots.

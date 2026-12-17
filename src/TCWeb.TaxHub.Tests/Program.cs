@@ -518,6 +518,8 @@ var backupRecoveryPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWe
     "Manager", "Components", "BackupRecoveryPanel.razor"));
 var supportRequestServiceSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "SupportWorkflow", "SupportRequestService.cs"));
+var durableNotificationWorkflowSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "SupportWorkflow", "DurableNotificationWorkflow.cs"));
 var supportWorkflowModelsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "SupportWorkflow", "SupportWorkflowModels.cs"));
 var eventViewerPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Admin",
@@ -527,14 +529,17 @@ var backupServiceCollectionSource = File.ReadAllText(Path.Combine(root, "src", "
     "ServiceCollectionExtensions.cs"));
 var capacitySafetySource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "DatabaseCapacity", "DatabaseCapacitySafety.cs"));
-Assert(homePageSource.Contains("<details class=\"tc-section\">", StringComparison.Ordinal)
+Assert(homePageSource.Contains(
+           "<details class=\"tc-section\" name=\"home-workspace-panel\" open>",
+           StringComparison.Ordinal)
        && homePageSource.Contains("<summary class=\"h6 mb-0\">Database capacity</summary>", StringComparison.Ordinal),
-    "The homepage database-capacity summary is not collapsed by default.");
+    "The first available homepage panel is not expanded by default.");
 Assert(homePageSource.Contains("id=\"home-workspace\"", StringComparison.Ordinal)
        && homePageSource.Contains("aria-label=\"Home workspace\"", StringComparison.Ordinal)
        && homePageSource.Contains("<summary class=\"h6 mb-0\">Business details</summary>", StringComparison.Ordinal)
+       && homePageSource.Split("name=\"home-workspace-panel\"", StringSplitOptions.None).Length == 3
        && homePageSource.Contains("open=\"@(!Model.ShowDatabaseCapacity)\"", StringComparison.Ordinal),
-    "The authenticated homepage does not expand its sole panel and collapse panels when capacity adds a second section.");
+    "The authenticated homepage does not keep its panels in a single-open group or expand Business details when it is first.");
 Assert(homePageSource.Contains("User.Identity?.IsAuthenticated != true", StringComparison.Ordinal)
        && homePageSource.Contains("<partial name=\"_AnonymousHome\" />", StringComparison.Ordinal)
        && homePageModelSource.Contains("User.Identity?.IsAuthenticated == true", StringComparison.Ordinal),
@@ -584,8 +589,9 @@ Assert(supportWorkflowModelsSource.Contains("interface ISupportRequestService", 
        && supportRequestServiceSource.Contains("INSERT Catalogue.SupportRequest", StringComparison.Ordinal)
        && supportRequestServiceSource.Contains("INSERT Catalogue.RecoveryRequest", StringComparison.Ordinal)
        && supportRequestServiceSource.Contains("INSERT Catalogue.SupportRequestEventEvidence", StringComparison.Ordinal)
-       && supportRequestServiceSource.IndexOf("COMMIT TRANSACTION", StringComparison.Ordinal)
-          < supportRequestServiceSource.IndexOf("private async Task<bool> TryNotifyAsync", StringComparison.Ordinal),
+       && supportRequestServiceSource.Contains("DurableNotificationWorkflow.CommitThenNotifyAsync", StringComparison.Ordinal)
+       && durableNotificationWorkflowSource.IndexOf("var committedValue = await commit", StringComparison.Ordinal)
+          < durableNotificationWorkflowSource.IndexOf("await send", StringComparison.Ordinal),
     "Support requests are not durably recorded with typed evidence before notification is attempted.");
 Assert(supportRequestServiceSource.Contains("WHERE r.TenantReference = @tenant", StringComparison.Ordinal)
        && supportRequestServiceSource.Contains("Add(command, \"@tenant\", tenantContext.RequiredTenant.TenantId)",
@@ -751,6 +757,7 @@ assertions += TenantAssetDownloadTests.Run();
 assertions += await CustomerExitArchiveTests.RunAsync();
 assertions += TemplateBootstrapTests.Run(root);
 assertions += PlatformEmailTests.Run(root);
+assertions += await DurableNotificationWorkflowTests.RunAsync();
 assertions += await OAuthBrokerTests.RunAsync();
 
 var workflowContract = typeof(IVatProductWorkflow);

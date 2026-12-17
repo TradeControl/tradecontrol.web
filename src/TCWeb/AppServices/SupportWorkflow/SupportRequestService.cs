@@ -46,11 +46,15 @@ public sealed class SupportRequestService(
         var id = Guid.NewGuid();
         var eventMessage = entry.EventMessage ?? string.Empty;
         var eventMessageTruncated = eventMessage.Length > 4000;
-        var requestedAt = await InsertEventAsync(id, RequiredObjectId(principal), entry.LogCode,
-            entry.EventTypeCode, DateTime.SpecifyKind(entry.LoggedOn, DateTimeKind.Utc),
-            Snapshot(eventMessage, 4000), eventMessageTruncated, note, cancellationToken);
-        var sent = await TryNotifyAsync(id, () => SendEventNotificationAsync(logCode, note), cancellationToken);
-        return new(id, Reference(id), "Submitted", requestedAt, true, sent);
+        var dispatch = await DurableNotificationWorkflow.CommitThenNotifyAsync(
+            token => InsertEventAsync(id, RequiredObjectId(principal), entry.LogCode,
+                entry.EventTypeCode, DateTime.SpecifyKind(entry.LoggedOn, DateTimeKind.Utc),
+                Snapshot(eventMessage, 4000), eventMessageTruncated, note, token),
+            _ => SendEventNotificationAsync(logCode, note),
+            (state, failure, token) => UpdateNotificationAsync(id, state, failure, token),
+            cancellationToken);
+        return new(id, Reference(id), "Submitted", dispatch.CommittedValue, true,
+            dispatch.NotificationSent);
     }
 
     public async Task<SupportRequestReceipt> SubmitRecoveryAsync(ClaimsPrincipal principal,
@@ -68,14 +72,16 @@ public sealed class SupportRequestService(
 
         var impact = BoundedRequired(request.Impact, 2000, "Known impact");
         var id = Guid.NewGuid();
-        var requestedAt = await InsertRecoveryAsync(id, RequiredObjectId(principal), request,
-            impact, cancellationToken);
         var message = $"Recovery assistance requested. Incident: {request.IncidentAtUtc:u}; "
             + $"requested point: {request.RequestedRecoveryPointUtc:u}; category: {Category(request.Category)}; "
             + $"users still working: {(request.UsersStillWorking ? "yes" : "no")}. Impact: {impact}";
-        var sent = await TryNotifyAsync(id,
-            () => SendRecoveryNotificationAsync(Reference(id), message), cancellationToken);
-        return new(id, Reference(id), "Submitted", requestedAt, true, sent);
+        var dispatch = await DurableNotificationWorkflow.CommitThenNotifyAsync(
+            token => InsertRecoveryAsync(id, RequiredObjectId(principal), request, impact, token),
+            _ => SendRecoveryNotificationAsync(Reference(id), message),
+            (state, failure, token) => UpdateNotificationAsync(id, state, failure, token),
+            cancellationToken);
+        return new(id, Reference(id), "Submitted", dispatch.CommittedValue, true,
+            dispatch.NotificationSent);
     }
 
     public async Task<IReadOnlyList<SupportRequestSummary>> ListAsync(ClaimsPrincipal principal,
@@ -174,30 +180,6 @@ public sealed class SupportRequestService(
             Add(command, "@working", request.UsersStillWorking); Add(command, "@acknowledged", true);
         }, cancellationToken);
         return requestedAt;
-    }
-
-    private async Task<bool> TryNotifyAsync(Guid requestId, Func<Task> send,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await send();
-            await UpdateNotificationAsync(requestId, "Sent", null, cancellationToken);
-            return true;
-        }
-        catch (Exception)
-        {
-            try
-            {
-                await UpdateNotificationAsync(requestId, "Failed", "DeliveryFailed", cancellationToken);
-            }
-            catch
-            {
-                // The request is already durable. A notification-state update must not make
-                // the caller believe that the support request itself was lost.
-            }
-            return false;
-        }
     }
 
     private async Task SendEventNotificationAsync(string logCode, string note)
