@@ -587,6 +587,14 @@ Assert(supportWorkflowModelsSource.Contains("interface ISupportRequestService", 
        && supportRequestServiceSource.IndexOf("COMMIT TRANSACTION", StringComparison.Ordinal)
           < supportRequestServiceSource.IndexOf("private async Task<bool> TryNotifyAsync", StringComparison.Ordinal),
     "Support requests are not durably recorded with typed evidence before notification is attempted.");
+Assert(supportRequestServiceSource.Contains("WHERE r.TenantReference = @tenant", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("Add(command, \"@tenant\", tenantContext.RequiredTenant.TenantId)",
+           StringComparison.Ordinal),
+    "Support request history is not constrained to the catalogue tenant resolved for the current host.");
+Assert(backupRecoveryPanelSource.Contains("col-12 col-lg-6", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("col-12 col-lg-3", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("class=\"table-responsive\"", StringComparison.Ordinal),
+    "The recovery evidence, request form or history does not retain its mobile-safe layout boundary.");
 Assert(supportRequestServiceSource.Contains("EventMessageTruncated", StringComparison.Ordinal)
        && supportRequestServiceSource.Contains("Snapshot(eventMessage, 4000)", StringComparison.Ordinal)
        && !supportRequestServiceSource.Contains("Bounded(entry.EventMessage, 4000", StringComparison.Ordinal),

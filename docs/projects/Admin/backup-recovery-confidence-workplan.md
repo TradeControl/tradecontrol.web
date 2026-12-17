@@ -46,10 +46,13 @@ Provider-owned restore/correlation material remains outside the tenant-submitted
 - B1 and B8 live and readiness probes returned HTTP 200 after deployment.
 - B8 continued to expose the Backup & Recovery workspace after the 17 December homepage deployments, with Azure evidence and support history tenant-scoped through the catalogue registration rather than browser-supplied provider identifiers.
 - Event Viewer reload controls now serialise scoped-context reads; the transient concurrent-load error exposed during the proof cannot be recreated by overlapping refresh/filter actions.
+- A read-only catalogue comparison proved the tenant partition: B1 had zero support requests while B8 had twelve (one recovery and eleven Event Viewer). The application history query binds `Catalogue.SupportRequest.TenantReference` to `ITenantContext.RequiredTenant.TenantId`; regression coverage now fixes that boundary.
+- The deployed B8 workspace passed a 390 x 844 viewport check. The document had no horizontal overflow, recovery controls remained within the content column and the history table used its own responsive horizontal container. No additional support request was submitted for this presentation proof.
+- All twelve existing B8 notification records were `Sent` on their first attempt. The committed-request/email-failure proof therefore remains open; it was not manufactured by disrupting the working sandbox recipient at the end of the session.
 
 ## Remaining proving slices
 
-1. Prove tenant isolation, the committed-request/email-failure path and mobile presentation against the deployed application.
+1. Prove the committed-request/email-failure path against a controlled failing sender. Tenant isolation and mobile presentation are proven.
 2. Add the operator surface/API for controlled state transitions and public notes.
 3. Add a retry worker for pending/failed notifications, with bounded attempts and operator visibility.
 4. Add long-term-retention and recovery-drill evidence without describing PITR as scheduled snapshots.
