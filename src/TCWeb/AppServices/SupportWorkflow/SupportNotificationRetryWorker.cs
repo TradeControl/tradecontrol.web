@@ -14,7 +14,17 @@ internal sealed class SupportNotificationRetryWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var delay = TimeSpan.FromSeconds(options.Value.NotificationWorkerPollSeconds);
+        var settings = options.Value;
+        if (!settings.NotificationRetryEnabled)
+        {
+            logger.LogInformation("Support notification retry worker is disabled.");
+            return;
+        }
+
+        logger.LogInformation(
+            "Support notification retry worker started with a maximum of {MaximumAttempts} attempts.",
+            settings.NotificationMaximumAttempts);
+        var delay = TimeSpan.FromSeconds(settings.NotificationWorkerPollSeconds);
         await Task.Delay(delay, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -24,8 +34,12 @@ internal sealed class SupportNotificationRetryWorker(
                 {
                     using var scope = scopeFactory.CreateScope();
                     scope.ServiceProvider.GetRequiredService<ITenantContext>().Bind(tenant);
-                    await scope.ServiceProvider.GetRequiredService<SupportNotificationRetryService>()
-                        .RetryOnceAsync(stoppingToken);
+                    if (await scope.ServiceProvider.GetRequiredService<SupportNotificationRetryService>()
+                        .RetryOnceAsync(stoppingToken))
+                    {
+                        logger.LogInformation(
+                            "Processed one support notification retry for tenant {TenantId}.", tenant.TenantId);
+                    }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

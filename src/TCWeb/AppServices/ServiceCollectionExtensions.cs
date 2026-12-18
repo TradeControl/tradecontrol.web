@@ -48,8 +48,7 @@ namespace TradeControl.Web.AppServices
                 .ValidateOnStart();
             services.AddScoped<ISupportRequestService, SupportRequestService>();
             services.AddScoped<SupportNotificationRetryService>();
-            if (configuration.GetValue<bool>($"{SupportWorkflowOptions.SectionName}:NotificationRetryEnabled"))
-                services.AddHostedService<SupportNotificationRetryWorker>();
+            services.AddHostedService<SupportNotificationRetryWorker>();
             services.AddOptions<DatabaseCapacityOptions>()
                 .Bind(configuration.GetSection(DatabaseCapacityOptions.SectionName))
                 .Validate(options => options.BasicSafetyThresholdGb is > 0 and <= 1.6m,

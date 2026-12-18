@@ -622,7 +622,8 @@ Assert(supportRetryServiceSource.Contains("UPDLOCK, READPAST, ROWLOCK", StringCo
     "Support notification retry is not tenant-scoped, bounded, atomically claimed or reconstructed from durable evidence.");
 Assert(supportRetryWorkerSource.Contains("tenants.ListEnabled()", StringComparison.Ordinal)
        && supportRetryWorkerSource.Contains("GetRequiredService<ITenantContext>().Bind(tenant)", StringComparison.Ordinal)
-       && backupServiceCollectionSource.Contains("NotificationRetryEnabled", StringComparison.Ordinal)
+       && supportRetryWorkerSource.Contains("settings.NotificationRetryEnabled", StringComparison.Ordinal)
+       && supportRetryWorkerSource.Contains("Support notification retry worker is disabled", StringComparison.Ordinal)
        && backupServiceCollectionSource.Contains("AddHostedService<SupportNotificationRetryWorker>()", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("NotificationAttemptsText", StringComparison.Ordinal),
     "The support retry worker is not explicitly enabled, tenant-bound or visible through bounded attempt counts.");
