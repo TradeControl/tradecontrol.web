@@ -35,15 +35,24 @@ else if (_dashboard is not null)
         else
         {
             <div class="row g-3 align-items-end">
-                <div class="col-12 col-lg-8">
-                    <label class="form-label small fw-semibold d-flex justify-content-between align-items-center" for="database-maximum-size"><span>S0 maximum database size</span><output class="badge text-bg-primary" for="database-maximum-size">@SelectedMaximumGb GB</output></label>
-                    <input id="database-maximum-size" class="form-range" type="range" min="@MinimumSafeMaximumIndex" max="@(DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count - 1)" step="1" @bind="_selectedMaximumIndex" @bind:event="oninput" aria-label="S0 maximum database size" aria-valuetext="@($"{SelectedMaximumGb} gigabytes")" />
-                    <div class="d-flex justify-content-between small text-muted" aria-hidden="true"><span>@DatabaseCapacityLimits.S0MaximumSizeOptionsGb[MinimumSafeMaximumIndex] GB</span><span>@DatabaseCapacityLimits.S0MaximumGb GB</span></div>
+                <div class="col-12 col-md-4 col-lg-3">
+                    <label class="form-label small fw-semibold" for="database-capacity-profile">Capacity profile</label>
+                    <select id="database-capacity-profile" class="form-select form-select-sm" @bind="_selectedTargetProfile" aria-label="Capacity profile">
+                        @foreach (var profile in AvailableStandardProfiles)
+                        {
+                            <option value="@profile">@profile</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-12 col-md-8 col-lg-6">
+                    <label class="form-label small fw-semibold d-flex justify-content-between align-items-center" for="database-maximum-size"><span>Maximum database size</span><output class="badge text-bg-primary" for="database-maximum-size">@SelectedMaximumGb GB</output></label>
+                    <input id="database-maximum-size" class="form-range" type="range" min="@MinimumSafeMaximumIndex" max="@(DatabaseCapacityLimits.StandardMaximumSizeOptionsGb.Count - 1)" step="1" @bind="_selectedMaximumIndex" @bind:event="oninput" aria-label="Maximum database size" aria-valuetext="@($"{SelectedMaximumGb} gigabytes")" />
+                    <div class="d-flex justify-content-between small text-muted" aria-hidden="true"><span>@DatabaseCapacityLimits.StandardMaximumSizeOptionsGb[MinimumSafeMaximumIndex] GB</span><span>@DatabaseCapacityLimits.StandardMaximumGb GB</span></div>
                 </div>
                 <div class="col-12 col-lg-auto"><button class="btn btn-primary btn-sm w-100" disabled="@(!_dashboard.ChangesEnabled || !CanSubmitSelectedCapacity)" @onclick="RequestSelectedCapacityAsync">@SelectedCapacityAction</button></div>
             </div>
-            <div class="small text-muted mt-2">The slider uses Azure-supported S0 limits from 2 to 250 GB. A reduction is blocked below current allocated file space; changing this limit does not change the S0 planning rate.</div>
-            @if (_dashboard.Provider.CurrentProfile == DatabaseCapacityProfile.S0)
+            <div class="small text-muted mt-2">S0, S1 and S2 use Azure-supported limits from 2 to 250 GB. A reduction is blocked below current allocated file space; the selected profile determines the planning rate.</div>
+            @if (_dashboard.Provider.CurrentProfile != DatabaseCapacityProfile.Basic)
             {
                 <div class="mt-3"><button class="btn btn-outline-primary btn-sm" disabled="@(!_dashboard.ChangesEnabled || !_dashboard.BasicEligible)" @onclick="() => RequestAsync(DatabaseCapacityProfile.Basic)">Return to Basic</button></div>
             }
@@ -69,6 +78,7 @@ else if (_dashboard is not null)
     private int _selectedMaximumIndex;
     private long? _selectionSourceMaximumBytes;
     private DatabaseCapacityProfile? _selectionSourceProfile;
+    private DatabaseCapacityProfile _selectedTargetProfile = DatabaseCapacityProfile.S0;
 
     protected override async Task OnInitializedAsync()
     {
@@ -130,7 +140,7 @@ else if (_dashboard is not null)
         try
         {
             var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
-            await CapacityService.RequestAsync(user, DatabaseCapacityProfile.S0, SelectedMaximumGb);
+            await CapacityService.RequestAsync(user, _selectedTargetProfile, SelectedMaximumGb);
             await LoadAsync(user);
         }
         catch (Exception ex)
@@ -147,6 +157,8 @@ else if (_dashboard is not null)
             || (current == _selectionSourceMaximumBytes && profile == _selectionSourceProfile)) return;
         var currentGb = (int)Math.Ceiling(DatabaseCapacityLimits.ToGb(current.Value));
         _selectedMaximumIndex = FindSizeIndex(Math.Max(currentGb, MinimumSafeMaximumGb));
+        _selectedTargetProfile = profile == DatabaseCapacityProfile.Basic
+            ? DatabaseCapacityProfile.S0 : profile.Value;
         _selectionSourceMaximumBytes = current;
         _selectionSourceProfile = profile;
     }
@@ -210,34 +222,40 @@ else if (_dashboard is not null)
         : _lastUpdatedAtUtc is null ? "" : $"Updated {_lastUpdatedAtUtc.Value.ToLocalTime():T}";
     private string HealthText => _dashboard!.IsStale(DateTimeOffset.UtcNow) ? "Stale" : _dashboard.Database.Health.ToString();
     private string OperationText => _dashboard!.ActiveRequest?.State.ToString() ?? _dashboard.Provider.OperationState.ToString();
-    private int MinimumSafeMaximumGb => Math.Max(DatabaseCapacityLimits.S0MinimumGb,
+    private IReadOnlyList<DatabaseCapacityProfile> AvailableStandardProfiles =>
+        _dashboard?.Provider.Rates.Select(rate => rate.Profile)
+            .Where(profile => profile != DatabaseCapacityProfile.Basic)
+            .Distinct().OrderBy(profile => profile).ToArray() ?? [];
+    private int MinimumSafeMaximumGb => Math.Max(DatabaseCapacityLimits.StandardMinimumGb,
         (int)Math.Ceiling(Math.Max(_dashboard!.Database.UsedGb, _dashboard.Database.AllocatedGb)));
     private int MinimumSafeMaximumIndex => FindSizeIndex(MinimumSafeMaximumGb);
-    private int SelectedMaximumGb => DatabaseCapacityLimits.S0MaximumSizeOptionsGb[_selectedMaximumIndex];
+    private int SelectedMaximumGb => DatabaseCapacityLimits.StandardMaximumSizeOptionsGb[_selectedMaximumIndex];
     private bool CanSubmitSelectedCapacity => _dashboard?.Provider is { CurrentProfile: not null } provider
         && SelectedMaximumGb >= MinimumSafeMaximumGb
-        && (provider.CurrentProfile == DatabaseCapacityProfile.Basic
+        && (provider.CurrentProfile != _selectedTargetProfile
             || provider.MaximumBytes is long current
                 && DatabaseCapacityLimits.ToBytes(SelectedMaximumGb) != current);
     private string SelectedCapacityAction => _dashboard?.Provider.CurrentProfile == DatabaseCapacityProfile.Basic
-        ? $"Scale to S0 at {SelectedMaximumGb} GB"
-        : $"Apply {SelectedMaximumGb} GB limit";
+        ? $"Scale to {_selectedTargetProfile} at {SelectedMaximumGb} GB"
+        : _dashboard?.Provider.CurrentProfile != _selectedTargetProfile
+            ? $"Scale to {_selectedTargetProfile} at {SelectedMaximumGb} GB"
+            : $"Apply {SelectedMaximumGb} GB limit";
     private static int FindSizeIndex(int minimumGb)
     {
-        for (var index = 0; index < DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count; index++)
-            if (DatabaseCapacityLimits.S0MaximumSizeOptionsGb[index] >= minimumGb) return index;
-        return DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Count - 1;
+        for (var index = 0; index < DatabaseCapacityLimits.StandardMaximumSizeOptionsGb.Count; index++)
+            if (DatabaseCapacityLimits.StandardMaximumSizeOptionsGb[index] >= minimumGb) return index;
+        return DatabaseCapacityLimits.StandardMaximumSizeOptionsGb.Count - 1;
     }
     private static string? FailureExplanation(CapacityRequest request)
     {
         if (request.State is not (DatabaseCapacityRequestState.Failed
             or DatabaseCapacityRequestState.ReconciliationRequired)) return null;
         if (request.FailureCode == "ProviderRejected"
-            && request.TargetProfile == DatabaseCapacityProfile.S0
+            && request.TargetProfile != DatabaseCapacityProfile.Basic
             && request.TargetMaximumBytes is long bytes
-            && !DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Contains(
+            && !DatabaseCapacityProfiles.Get(request.TargetProfile).MaximumSizeOptionsGb.Contains(
                 (int)DatabaseCapacityLimits.ToGb(bytes)))
-            return "Azure rejected an unsupported S0 size. Choose a limit offered by the slider.";
+            return $"Azure rejected an unsupported {request.TargetProfile} size. Choose a limit offered by the slider.";
         return request.FailureCode switch
         {
             "ProviderRejected" => "Azure rejected the requested capacity change.",

@@ -131,6 +131,7 @@ await AssertThrowsAsync<System.Security.SecurityException>(() => unmanagedCapaci
 var capacityBrowserContractNames = typeof(DatabaseCapacityDashboard).GetProperties()
     .Concat(typeof(ProviderCapacityStatus).GetProperties())
     .Concat(typeof(CapacityRequest).GetProperties())
+    .Concat(typeof(DatabaseCapacityProfileDefinition).GetProperties())
     .Select(property => property.Name).ToArray();
 Assert(!capacityBrowserContractNames.Any(name => name.Contains("Subscription", StringComparison.OrdinalIgnoreCase)
         || name.Contains("ResourceGroup", StringComparison.OrdinalIgnoreCase)
@@ -154,6 +155,15 @@ using (var azureS0 = JsonDocument.Parse("""
     Assert(AzureDatabaseCapacityProvider.ParseMaximumBytes(azureS0.RootElement)
             == DatabaseCapacityLimits.ToBytes(10),
         "Azure SQL maxSizeBytes was not resolved into the capacity contract.");
+}
+foreach (var expectedProfile in new[] { DatabaseCapacityProfile.S1, DatabaseCapacityProfile.S2 })
+{
+    using var azureStandard = JsonDocument.Parse(
+        $"{{\"sku\":{{\"name\":\"Standard\",\"tier\":\"Standard\"}},"
+        + $"\"properties\":{{\"currentServiceObjectiveName\":\"{expectedProfile}\","
+        + "\"status\":\"Online\",\"maxSizeBytes\":21474836480}}");
+    Assert(AzureDatabaseCapacityProvider.ParseProfile(azureStandard.RootElement) == expectedProfile,
+        $"Azure SQL {expectedProfile} was not resolved from currentServiceObjectiveName.");
 }
 var managedCapacityService = new DatabaseCapacityService(capacityInformation,
     managedCapacityProvider, capacityStore, capacityProtection, capacityCache, capacityTenant,
@@ -179,7 +189,8 @@ Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
        && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.S0
        && managedCapacityProvider.MaximumBytes == DatabaseCapacityLimits.ToBytes(10),
     "The combined Basic-to-S0 size request was not polled and post-change verified.");
-var sizeIncrease = await managedCapacityService.RequestMaximumAsync(capacityAdmin, 20);
+var sizeIncrease = await managedCapacityService.RequestAsync(
+    capacityAdmin, DatabaseCapacityProfile.S0, 20);
 Assert(sizeIncrease.PreviousProfile == DatabaseCapacityProfile.S0
        && sizeIncrease.TargetProfile == DatabaseCapacityProfile.S0
        && sizeIncrease.PreviousMaximumBytes == DatabaseCapacityLimits.ToBytes(10)
@@ -192,10 +203,38 @@ await capacityProcessor.ProcessOnceAsync();
 Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
        && managedCapacityProvider.MaximumBytes == DatabaseCapacityLimits.ToBytes(20),
     "The S0 size request completed without Azure polling and post-change SQL size verification.");
+var scaleToS1 = await managedCapacityService.RequestAsync(
+    capacityAdmin, DatabaseCapacityProfile.S1, 20);
+Assert(scaleToS1.PreviousProfile == DatabaseCapacityProfile.S0
+       && scaleToS1.TargetProfile == DatabaseCapacityProfile.S1
+       && scaleToS1.TargetMaximumBytes == DatabaseCapacityLimits.ToBytes(20)
+       && scaleToS1.SealedHourlyGbp == 0.9226m / 24m,
+    "The S0-to-S1 request did not seal its profile, size and shadow rate.");
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
+       && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.S1,
+    "The durable S0-to-S1 request was not polled and post-change verified.");
+var scaleToS2 = await managedCapacityService.RequestAsync(
+    capacityAdmin, DatabaseCapacityProfile.S2, 50);
+Assert(scaleToS2.PreviousProfile == DatabaseCapacityProfile.S1
+       && scaleToS2.TargetProfile == DatabaseCapacityProfile.S2
+       && scaleToS2.TargetMaximumBytes == DatabaseCapacityLimits.ToBytes(50)
+       && scaleToS2.SealedHourlyGbp == 2.3066m / 24m,
+    "The S1-to-S2 request did not seal its profile, size and shadow rate.");
+await capacityProcessor.ProcessOnceAsync();
+await capacityProcessor.ProcessOnceAsync();
+capacityInformation.Value = capacityInformation.Value with { MaximumGb = 50m };
+await capacityProcessor.ProcessOnceAsync();
+Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
+       && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.S2
+       && managedCapacityProvider.MaximumBytes == DatabaseCapacityLimits.ToBytes(50),
+    "The durable S1-to-S2 request was not polled and post-change verified.");
 var scaleDown = await managedCapacityService.RequestAsync(capacityAdmin, DatabaseCapacityProfile.Basic);
-Assert(scaleDown.PreviousProfile == DatabaseCapacityProfile.S0
+Assert(scaleDown.PreviousProfile == DatabaseCapacityProfile.S2
        && scaleDown.TargetProfile == DatabaseCapacityProfile.Basic,
-    "The S0-to-Basic checkpoint request was not accepted for an eligible database.");
+    "The S2-to-Basic checkpoint request was not accepted for an eligible database.");
 await capacityProcessor.ProcessOnceAsync();
 await capacityProcessor.ProcessOnceAsync();
 capacityInformation.Value = capacityInformation.Value with { MaximumGb = 2m };
@@ -204,7 +243,7 @@ Assert(capacityStore.LastState == DatabaseCapacityRequestState.Completed
        && managedCapacityProvider.CurrentProfile == DatabaseCapacityProfile.Basic,
     "The durable S0-to-Basic request was not polled and post-change verified.");
 var effectivePeriods = await capacityStore.ListEffectivePeriodsAsync();
-Assert(effectivePeriods.Count == 4
+Assert(effectivePeriods.Count == 6
        && effectivePeriods.Count(period => period.EffectiveToUtc is null) == 1
        && effectivePeriods.Single(period => period.EffectiveToUtc is null).Profile
           == DatabaseCapacityProfile.Basic,
@@ -228,8 +267,8 @@ var allocatedCapacityService = new DatabaseCapacityService(
         DatabaseHealthState.Healthy, DateTimeOffset.UtcNow)), managedCapacityProvider,
     capacityStore, capacityProtection, capacityCache, capacityTenant,
     Options.Create(new DatabaseCapacityOptions()));
-await AssertThrowsAsync<InvalidOperationException>(() => allocatedCapacityService.RequestMaximumAsync(
-        capacityAdmin, 5),
+await AssertThrowsAsync<InvalidOperationException>(() => allocatedCapacityService.RequestAsync(
+        capacityAdmin, DatabaseCapacityProfile.S0, 5),
     "An S0 size reduction was accepted below the allocated database file space.");
 capacityProtection.BlockReason = "A protected statutory filing or reconciliation is currently active.";
 await AssertThrowsAsync<InvalidOperationException>(() => managedCapacityService.RequestAsync(
@@ -475,12 +514,13 @@ Assert(capacityPanelSource.Contains("aria-live=\"polite\"", StringComparison.Ord
     "The capacity workspace does not present accessible live progress through post-change verification.");
 Assert(capacityPanelSource.Contains("type=\"range\"", StringComparison.Ordinal)
        && capacityPanelSource.Contains("@bind:event=\"oninput\"", StringComparison.Ordinal)
-       && capacityPanelSource.Contains("col-12 col-lg-8", StringComparison.Ordinal)
-       && capacityPanelSource.Contains("Scale to S0 at", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("database-capacity-profile", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("AvailableStandardProfiles", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("Scale to {_selectedTargetProfile} at", StringComparison.Ordinal)
        && capacityPanelSource.Contains("Apply {SelectedMaximumGb} GB limit", StringComparison.Ordinal)
-       && capacityPanelSource.Contains("S0MaximumSizeOptionsGb", StringComparison.Ordinal),
-    "The capacity workspace does not expose the guarded S0 size slider for promotion and later adjustment on mobile and desktop layouts.");
-Assert(capacityPanelSource.Contains("Azure rejected an unsupported S0 size", StringComparison.Ordinal)
+       && capacityPanelSource.Contains("StandardMaximumSizeOptionsGb", StringComparison.Ordinal),
+    "The capacity workspace does not expose guarded S0/S1/S2 profile and size controls on mobile and desktop layouts.");
+Assert(capacityPanelSource.Contains("Azure rejected an unsupported {request.TargetProfile} size", StringComparison.Ordinal)
        && capacityPanelSource.Contains("FailureExplanation(item)", StringComparison.Ordinal),
     "Failed capacity requests do not explain their provider outcome in request history.");
 Assert(capacityPanelSource.Contains("Shadow capacity ledger", StringComparison.Ordinal)
@@ -4110,6 +4150,8 @@ file sealed class StubDatabaseCapacityProvider(DatabaseCapacityProfile profile) 
     public ProviderOperationState OperationState { get; set; } = ProviderOperationState.Ready;
     public decimal BasicDailyGbp { get; set; } = 0.1533m;
     public decimal S0DailyGbp { get; set; } = 0.4613m;
+    public decimal S1DailyGbp { get; set; } = 0.9226m;
+    public decimal S2DailyGbp { get; set; } = 2.3066m;
     public Queue<Exception> BeginScaleFailures { get; } = [];
     public int BeginScaleCalls { get; private set; }
     private DatabaseCapacityTarget? _pendingTarget;
@@ -4118,7 +4160,9 @@ file sealed class StubDatabaseCapacityProvider(DatabaseCapacityProfile profile) 
         Task.FromResult(new ProviderCapacityStatus(true, true, CurrentProfile, MaximumBytes,
             OperationState, DateTimeOffset.UtcNow,
             [new(DatabaseCapacityProfile.Basic, BasicDailyGbp, new DateOnly(2026, 12, 10)),
-             new(DatabaseCapacityProfile.S0, S0DailyGbp, new DateOnly(2026, 12, 10))], "test"));
+             new(DatabaseCapacityProfile.S0, S0DailyGbp, new DateOnly(2026, 12, 10)),
+             new(DatabaseCapacityProfile.S1, S1DailyGbp, new DateOnly(2026, 12, 10)),
+             new(DatabaseCapacityProfile.S2, S2DailyGbp, new DateOnly(2026, 12, 10))], "test"));
     public Task<string> BeginScaleAsync(DatabaseCapacityTarget target,
         CancellationToken cancellationToken = default)
     {

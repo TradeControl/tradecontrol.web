@@ -38,9 +38,14 @@ internal sealed class AzureDatabaseCapacityProvider(
         CancellationToken cancellationToken = default)
     {
         var targetResource = await RequiredTargetAsync(cancellationToken);
+        var azureProfile = AzureProfile(target.Profile);
         var body = JsonSerializer.Serialize(new
         {
-            sku = new { name = Sku(target.Profile), tier = Tier(target.Profile) },
+            sku = new
+            {
+                name = azureProfile.Sku,
+                tier = azureProfile.Tier
+            },
             properties = new { maxSizeBytes = target.MaximumBytes }
         });
         using var request = await CreateRequestAsync(HttpMethod.Patch, ResourceUri(targetResource), body, cancellationToken);
@@ -119,6 +124,10 @@ internal sealed class AzureDatabaseCapacityProvider(
         new(DatabaseCapacityProfile.Basic, _options.BasicDailyGbp, _options.RateEffectiveDate,
             Region: _options.Region, Currency: _options.Currency),
         new(DatabaseCapacityProfile.S0, _options.S0DailyGbp, _options.RateEffectiveDate,
+            Region: _options.Region, Currency: _options.Currency),
+        new(DatabaseCapacityProfile.S1, _options.S1DailyGbp, _options.RateEffectiveDate,
+            Region: _options.Region, Currency: _options.Currency),
+        new(DatabaseCapacityProfile.S2, _options.S2DailyGbp, _options.RateEffectiveDate,
             Region: _options.Region, Currency: _options.Currency)
     ];
 
@@ -138,8 +147,17 @@ internal sealed class AzureDatabaseCapacityProvider(
     {
         "BASIC" => DatabaseCapacityProfile.Basic,
         "S0" => DatabaseCapacityProfile.S0,
-        _ => throw new InvalidOperationException("The Azure SQL profile is outside the Basic/S0 checkpoint scope.")
+        "S1" => DatabaseCapacityProfile.S1,
+        "S2" => DatabaseCapacityProfile.S2,
+        _ => throw new InvalidOperationException("The Azure SQL profile is outside the configured capacity scope.")
     };
-    private static string Sku(DatabaseCapacityProfile profile) => profile == DatabaseCapacityProfile.Basic ? "Basic" : "S0";
-    private static string Tier(DatabaseCapacityProfile profile) => profile == DatabaseCapacityProfile.Basic ? "Basic" : "Standard";
+
+    private static (string Sku, string Tier) AzureProfile(DatabaseCapacityProfile profile) => profile switch
+    {
+        DatabaseCapacityProfile.Basic => ("Basic", "Basic"),
+        DatabaseCapacityProfile.S0 => ("S0", "Standard"),
+        DatabaseCapacityProfile.S1 => ("S1", "Standard"),
+        DatabaseCapacityProfile.S2 => ("S2", "Standard"),
+        _ => throw new InvalidOperationException("The capacity profile is not supported by Azure SQL.")
+    };
 }

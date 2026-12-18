@@ -2,7 +2,7 @@ using System.Security.Claims;
 
 namespace TradeControl.Web.AppServices.DatabaseCapacity;
 
-public enum DatabaseCapacityProfile : byte { Basic = 0, S0 = 1 }
+public enum DatabaseCapacityProfile : byte { Basic = 0, S0 = 1, S1 = 2, S2 = 3 }
 public enum DatabaseCapacityRequestState : byte
 {
     Queued = 0, Scaling = 1, Verifying = 2, Completed = 3,
@@ -15,13 +15,33 @@ public static class DatabaseCapacityLimits
 {
     public const long BytesPerGb = 1024L * 1024 * 1024;
     public const long BasicMaximumBytes = 2L * BytesPerGb;
-    public const int S0MinimumGb = 2;
-    public const int S0MaximumGb = 250;
-    public static readonly IReadOnlyList<int> S0MaximumSizeOptionsGb =
+    public const int StandardMinimumGb = 2;
+    public const int StandardMaximumGb = 250;
+    public static readonly IReadOnlyList<int> StandardMaximumSizeOptionsGb =
         [2, 5, 10, 20, 30, 40, 50, 100, 150, 200, 250];
 
     public static decimal ToGb(long bytes) => bytes / (decimal)BytesPerGb;
     public static long ToBytes(int gigabytes) => gigabytes * BytesPerGb;
+}
+
+public sealed record DatabaseCapacityProfileDefinition(
+    DatabaseCapacityProfile Profile, IReadOnlyList<int> MaximumSizeOptionsGb)
+{
+    public bool HasFixedMaximum => MaximumSizeOptionsGb.Count == 1;
+}
+
+public static class DatabaseCapacityProfiles
+{
+    public static readonly IReadOnlyList<DatabaseCapacityProfileDefinition> All =
+    [
+        new(DatabaseCapacityProfile.Basic, [2]),
+        new(DatabaseCapacityProfile.S0, DatabaseCapacityLimits.StandardMaximumSizeOptionsGb),
+        new(DatabaseCapacityProfile.S1, DatabaseCapacityLimits.StandardMaximumSizeOptionsGb),
+        new(DatabaseCapacityProfile.S2, DatabaseCapacityLimits.StandardMaximumSizeOptionsGb)
+    ];
+
+    public static DatabaseCapacityProfileDefinition Get(DatabaseCapacityProfile profile) =>
+        All.Single(definition => definition.Profile == profile);
 }
 
 public sealed record DatabaseCapacityTarget(DatabaseCapacityProfile Profile, long MaximumBytes)
@@ -169,7 +189,5 @@ public interface IDatabaseCapacityService
         CancellationToken cancellationToken = default);
     Task<CapacityRequest> RequestAsync(ClaimsPrincipal principal, DatabaseCapacityProfile target,
         int? maximumGb = null,
-        CancellationToken cancellationToken = default);
-    Task<CapacityRequest> RequestMaximumAsync(ClaimsPrincipal principal, int maximumGb,
         CancellationToken cancellationToken = default);
 }

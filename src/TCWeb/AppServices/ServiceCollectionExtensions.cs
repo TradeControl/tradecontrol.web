@@ -58,8 +58,9 @@ namespace TradeControl.Web.AppServices
                 .Validate(options => !options.Azure.Enabled
                     || (!string.IsNullOrWhiteSpace(options.Azure.CatalogueConnectionStringName)
                         && Uri.TryCreate(options.Azure.ManagementEndpoint, UriKind.Absolute, out _)
-                        && options.Azure.BasicDailyGbp > 0 && options.Azure.S0DailyGbp > 0),
-                    "Enabled Azure database capacity requires a catalogue connection, endpoint and positive Basic/S0 rates.")
+                        && options.Azure.BasicDailyGbp > 0 && options.Azure.S0DailyGbp > 0
+                        && options.Azure.S1DailyGbp > 0 && options.Azure.S2DailyGbp > 0),
+                    "Enabled Azure database capacity requires a catalogue connection, endpoint and positive Basic/S0/S1/S2 rates.")
                 .ValidateOnStart();
             services.AddOptions<BackupRecoveryOptions>()
                 .Bind(configuration.GetSection(BackupRecoveryOptions.SectionName))

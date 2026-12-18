@@ -21,6 +21,8 @@ public sealed class AzureDatabaseCapacityOptions
     public string ApiVersion { get; set; } = "2023-08-01";
     public decimal BasicDailyGbp { get; set; } = 0.1533m;
     public decimal S0DailyGbp { get; set; } = 0.4613m;
+    public decimal S1DailyGbp { get; set; } = 0.9226m;
+    public decimal S2DailyGbp { get; set; } = 2.3066m;
     public string Region { get; set; } = "UK South";
     public string Currency { get; set; } = "GBP";
     public DateOnly RateEffectiveDate { get; set; } = new(2026, 12, 10);

@@ -83,10 +83,11 @@ public sealed class DatabaseCapacityService(
         if (target == DatabaseCapacityProfile.Basic && maximumGb is not null)
             throw new InvalidOperationException("Azure Basic has a fixed 2 GB size limit.");
 
-        var targetMaximum = target == DatabaseCapacityProfile.Basic
-            ? DatabaseCapacityLimits.BasicMaximumBytes
+        var targetDefinition = DatabaseCapacityProfiles.Get(target);
+        var targetMaximum = targetDefinition.HasFixedMaximum
+            ? DatabaseCapacityLimits.ToBytes(targetDefinition.MaximumSizeOptionsGb.Single())
             : maximumGb is int requestedMaximum
-                ? ValidateS0Maximum(requestedMaximum)
+                ? ValidateMaximum(targetDefinition, requestedMaximum)
                 : currentMaximum;
         if (current == target && currentMaximum == targetMaximum)
             throw new InvalidOperationException("The requested database capacity is already active.");
@@ -108,17 +109,11 @@ public sealed class DatabaseCapacityService(
             new(target, targetMaximum), previousRate, rate, cancellationToken);
     }
 
-    public async Task<CapacityRequest> RequestMaximumAsync(ClaimsPrincipal principal, int maximumGb,
-        CancellationToken cancellationToken = default)
+    private static long ValidateMaximum(DatabaseCapacityProfileDefinition profile, int maximumGb)
     {
-        return await RequestAsync(principal, DatabaseCapacityProfile.S0, maximumGb, cancellationToken);
-    }
-
-    private static long ValidateS0Maximum(int maximumGb)
-    {
-        if (!DatabaseCapacityLimits.S0MaximumSizeOptionsGb.Contains(maximumGb))
+        if (!profile.MaximumSizeOptionsGb.Contains(maximumGb))
             throw new InvalidOperationException(
-                $"Azure S0 supports these database size limits: {string.Join(", ", DatabaseCapacityLimits.S0MaximumSizeOptionsGb)} GB.");
+                $"Azure {profile.Profile} supports these database size limits: {string.Join(", ", profile.MaximumSizeOptionsGb)} GB.");
         return DatabaseCapacityLimits.ToBytes(maximumGb);
     }
 
