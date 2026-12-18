@@ -10,9 +10,11 @@ internal sealed class AzureBackupRecoveryProvider(
     HttpClient client,
     TokenCredential credential,
     IOptions<DatabaseCapacityOptions> options,
+    IOptions<BackupRecoveryOptions> recoveryOptions,
     IAzureDatabaseCapacityTargetResolver targetResolver) : IBackupRecoveryProvider
 {
     private readonly AzureDatabaseCapacityOptions _options = options.Value.Azure;
+    private readonly BackupRecoveryOptions _recoveryOptions = recoveryOptions.Value;
 
     public bool SupportsEvidence => true;
 
@@ -66,6 +68,13 @@ internal sealed class AzureBackupRecoveryProvider(
                 ? ReadString(longTermPolicyProperties.Value, "timeBasedImmutability") ?? "Not reported"
                 : "Not reported",
             longTermRestorePoints,
+            new RecoveryServiceEvidence(
+                _recoveryOptions.RecoveryPointObjectiveMinutes,
+                _recoveryOptions.RecoveryTimeObjectiveMinutes,
+                _recoveryOptions.LastSuccessfulExerciseAtUtc,
+                _recoveryOptions.LastSuccessfulExerciseDurationMinutes,
+                _recoveryOptions.LastSuccessfulExercisePointAgeMinutes,
+                _recoveryOptions.NextExerciseDueAtUtc),
             state == BackupProtectionState.Protected
                 ? "Azure SQL reports a continuous recovery window from the stated earliest point to its latest log backup; the exact latest point is not returned by this evidence API."
                 : "Azure SQL did not return a complete point-in-time recovery window.");
@@ -210,5 +219,6 @@ internal sealed class AzureBackupRecoveryProvider(
         "Not reported",
         "Not reported",
         [],
+        new RecoveryServiceEvidence(null, null, null, null, null, null),
         message);
 }

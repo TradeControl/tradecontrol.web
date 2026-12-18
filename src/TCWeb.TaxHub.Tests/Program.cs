@@ -568,7 +568,10 @@ Assert(backupRecoveryModelsSource.Contains("interface IBackupRecoveryProvider", 
        && backupRecoveryModelsSource.Contains("EarliestRecoverableAtUtc", StringComparison.Ordinal)
        && backupRecoveryModelsSource.Contains("LatestRecoverableAtUtc", StringComparison.Ordinal)
        && backupRecoveryModelsSource.Contains("BackupStorageRedundancy", StringComparison.Ordinal)
-       && backupRecoveryModelsSource.Contains("LongTermRestorePointsUtc", StringComparison.Ordinal),
+       && backupRecoveryModelsSource.Contains("LongTermRestorePointsUtc", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("RecoveryServiceEvidence", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("RecoveryPointObjectiveMinutes", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("LastSuccessfulExerciseDurationMinutes", StringComparison.Ordinal),
     "Backup and recovery evidence is not provider-neutral or does not represent a continuous recovery window.");
 Assert(notManagedBackupRecoverySource.Contains("SupportsEvidence => false", StringComparison.Ordinal)
        && backupServiceCollectionSource.Contains("IBackupRecoveryProvider, NotManagedBackupRecoveryProvider", StringComparison.Ordinal)
@@ -590,6 +593,9 @@ Assert(backupRecoveryPanelSource.Contains("restoration remains an operator-contr
        && backupRecoveryPanelSource.Contains("does not grant restore or cutover rights", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("Long-term retained backups", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("continuous recovery window above is not a schedule of snapshots", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Recovery service confidence", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Objectives are service targets", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("production cutover still requires operator validation and approval", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("SubmitRecoveryAsync", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("Support request history", StringComparison.Ordinal)
        && !backupRecoveryPanelSource.Contains("BeginRestore", StringComparison.Ordinal),

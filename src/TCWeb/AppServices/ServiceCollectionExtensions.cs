@@ -61,6 +61,35 @@ namespace TradeControl.Web.AppServices
                         && options.Azure.BasicDailyGbp > 0 && options.Azure.S0DailyGbp > 0),
                     "Enabled Azure database capacity requires a catalogue connection, endpoint and positive Basic/S0 rates.")
                 .ValidateOnStart();
+            services.AddOptions<BackupRecoveryOptions>()
+                .Bind(configuration.GetSection(BackupRecoveryOptions.SectionName))
+                .Validate(options => options.RecoveryPointObjectiveMinutes is null or > 0,
+                    "The recovery point objective must be a positive number of minutes.")
+                .Validate(options => options.RecoveryTimeObjectiveMinutes is null or > 0,
+                    "The recovery time objective must be a positive number of minutes.")
+                .Validate(options => options.LastSuccessfulExerciseDurationMinutes is null or > 0,
+                    "The last recovery exercise duration must be a positive number of minutes.")
+                .Validate(options => options.LastSuccessfulExercisePointAgeMinutes is null or >= 0,
+                    "The last recovery exercise point age cannot be negative.")
+                .Validate(options =>
+                    new object?[]
+                    {
+                        options.LastSuccessfulExerciseAtUtc,
+                        options.LastSuccessfulExerciseDurationMinutes,
+                        options.LastSuccessfulExercisePointAgeMinutes
+                    }.All(value => value is null)
+                    || new object?[]
+                    {
+                        options.LastSuccessfulExerciseAtUtc,
+                        options.LastSuccessfulExerciseDurationMinutes,
+                        options.LastSuccessfulExercisePointAgeMinutes
+                    }.All(value => value is not null),
+                    "Published recovery exercise evidence requires its completion time, duration and recovery-point age together.")
+                .Validate(options => options.NextExerciseDueAtUtc is null
+                    || options.LastSuccessfulExerciseAtUtc is null
+                    || options.NextExerciseDueAtUtc > options.LastSuccessfulExerciseAtUtc,
+                    "The next recovery exercise must be due after the last successful exercise.")
+                .ValidateOnStart();
             services.AddScoped<IDatabaseInformationReader, SqlDatabaseInformationReader>();
             services.AddScoped<IDatabaseCapacityProtection, DatabaseCapacityProtection>();
             services.AddSingleton<IDatabaseCapacityDashboardCache, DatabaseCapacityDashboardCache>();

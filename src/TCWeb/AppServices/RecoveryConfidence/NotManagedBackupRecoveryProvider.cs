@@ -20,5 +20,6 @@ public sealed class NotManagedBackupRecoveryProvider : IBackupRecoveryProvider
             "Not reported",
             "Not reported",
             [],
+            new RecoveryServiceEvidence(null, null, null, null, null, null),
             "Backup evidence is not managed by this deployment."));
 }

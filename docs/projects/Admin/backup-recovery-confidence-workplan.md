@@ -14,7 +14,7 @@ The evidence surface is provider-neutral and read-only. Hosted Azure tenants may
 - **Backup & Recovery** is an Admin Manager workspace under **Infrastructure**, including a mobile layout.
 - The interface explicitly describes evidence rather than promising a restore and states that restoration remains operator controlled.
 
-The interface distinguishes separately retained long-term backups from the continuous point-in-time recovery window; it does not describe PITR as scheduled snapshots. Recovery-drill evidence and published RPO/RTO remain subsequent increments.
+The interface distinguishes separately retained long-term backups from the continuous point-in-time recovery window; it does not describe PITR as scheduled snapshots. It also presents deployment-owned recovery objectives and the latest complete exercise evidence without treating either as a guarantee or granting tenant restore authority.
 
 ## Shared durable support workflow
 
@@ -62,28 +62,25 @@ Provider-owned restore/correlation material remains outside the tenant-submitted
 - The Azure evidence adapter also reads the long-term-retention policy and the provider's retained backup-point inventory through the same managed-identity boundary. Failure to obtain that optional evidence does not hide the independently verified continuous recovery window.
 - B8 currently reports no configured long-term-retention schedule and no retained long-term backup points. The tenant surface therefore says so explicitly rather than implying that continuous PITR creates scheduled snapshots.
 
-## Remaining proving slices
+## Completed recovery proving slice — 18 December 2026
 
-1. Review and activate catalogue schema 8, then prove one allowed transition and one stale/forbidden transition without commencing restoration.
-2. Deploy and prove one controlled failed notification becoming `Sent` on retry, plus one exhausted notification remaining visible, without changing the platform support recipient.
-3. Record recovery-drill evidence and publish the agreed RPO/RTO once an operator drill has been completed. Long-term-retention policy and retained-point evidence are implemented read-only; enabling a retention policy remains a separately reviewed platform decision.
+- The published dedicated-tenant service targets are a recovery point within 10 minutes and validated recovery within four hours. The tenant surface labels these as objectives rather than promises.
+- An initial quarantine restore requested a point 10 minutes 17 seconds old. Although it restored and reconciled successfully, it was not counted as the RPO proof because it exceeded the proposed objective by 17 seconds. Its isolated database was deleted after validation.
+- The strict exercise restored B8 from an exactly nine-minute-old point into `tc-business8-drill-20261218-02`. Azure accepted the request at 11:42:02 UTC, exposed the Basic 2 GB quarantine database Online at 12:28:14 UTC and completed validation at 12:32:54 UTC. Provider restore-to-online time was 46 minutes 12 seconds; accepted-to-validated time was 50 minutes 52 seconds, published conservatively as 51 minutes.
+- Source and restored evidence matched: immutable tenant identity, database-instance identity, build chain `4.1.20` through `4.1.25`, `IsLive`, 44 subjects, 724 projects, 582 invoices, 426 payments, two Identity users, invoice/payment aggregates and the two pre-existing disabled/untrusted foreign-key flags.
+- `DBCC CHECKCONSTRAINTS WITH ALL_CONSTRAINTS` and `DBCC CHECKDB WITH NO_INFOMSGS, PHYSICAL_ONLY` completed without errors. The restored `tradecontrol_app_runtime` role, reader/writer memberships and App Service managed-identity user exactly matched the source.
+- No catalogue placement, connection string or tenant mapping was changed. Both quarantine databases were deleted after validation; `tc-business8` remained Online on Basic at 2 GB, and B1/B8 liveness and readiness all returned HTTP 200 after cleanup.
+- The next exercise is due by 18 January 2027. Long-term-retention policy and retained-point evidence remain read-only; enabling a retention policy is still a separately reviewed platform decision.
 
-## Review checkpoint — end of 17 December 2026
+The application and infrastructure changes for rendering this evidence passed human review. The six non-secret measured values have been recorded in the integration App Service configuration and B1/B8 remained live and ready. The reviewed application rollout is the final release step for the new surface.
 
-The schema 8, retry-worker, operator-progress, long-term-retention evidence and stale synthetic-queue changes are intentionally uncommitted in `tradecontrol.web` and `tradecontrol.hosting` for human review. No catalogue mutation or application deployment from this increment has occurred.
+## Schema 8 and retry proof — 18 December 2026
 
-Validation at this checkpoint:
-
-- `TCWeb` builds with zero warnings and zero errors.
-- The web boundary suite passes 609 assertions and the Cash Statement suite passes 26 assertions.
-- The tenant-platform Bicep template compiles and its infrastructure contract validator passes.
-- `git diff --check` passes in the web repository; only the repository's expected LF-to-CRLF notices are emitted.
-
-Resume in this order so the application never expects a newer catalogue than the catalogue actually provides:
-
-1. Review and checkpoint both repositories.
-2. Apply catalogue schema 8 idempotently and verify the recorded schema version before deploying the web application.
-3. Exercise an allowed operator transition, then prove a stale expected-state or forbidden transition is rejected. Do not enter a restore state.
-4. Deploy the immutable application package and verify B1/B8 live and readiness probes.
-5. In B8, confirm the read-only LTR result, tenant-safe public progress note and bounded notification-attempt display.
-6. Use controlled catalogue test evidence to prove failed-to-sent retry and exhaustion; do not change the real support recipient and do not create another database.
+- Catalogue schema 8 was applied idempotently to the existing integration catalogue. Its immutable purpose, environment and database-instance identity were verified before mutation; the existing twelve support requests were retained.
+- Existing B8 Event Viewer request `SR-605A7722DAD348089700E8A287CF8C22` completed the permitted `Submitted` to `OperatorReview` transition with a bounded public acknowledgement. A stale `Submitted` transition was rejected with error 51123 and an Event Viewer attempt to enter recovery-only `RecoveryPointConfirmed` was rejected with error 51124. No restoration state was entered.
+- The first rejection exercise exposed that the procedure rethrew inside its transaction without rolling back. Schema 8 was corrected to roll back on every caught failure, its infrastructure contract was strengthened and the stale/forbidden exercise then completed without leaving the caller transaction uncommittable.
+- Immutable release `tc-recovery-proving-20261218-r2` deployed successfully from web revision `c25c569`; Azure recorded `RuntimeSuccessful`, and B1/B8 liveness and readiness all returned HTTP 200.
+- Conditional service registration proved insufficiently observable in the hosted process. The retry worker is now always registered, exits before SQL access when disabled and records whether it starts enabled. Application Insights confirmed the deployed worker started with the configured maximum of three attempts.
+- Existing B8 Event Viewer notification `SR-42C73ED64B4F4BE5AA763EA2E40956AB` was placed in a controlled old `Failed` state at attempt one. The deployed worker reconstructed the message from durable catalogue evidence and completed it as `Sent` on attempt two without changing the configured support recipient.
+- Existing B8 Event Viewer notification `SR-8EEB6508516444A09254B0465336F313` was placed in the controlled exhausted state. It remained `Failed` at attempt three across worker sweeps.
+- The deployed B8 workspace displayed the public operator note and update time, `Sent — 2 delivery attempts`, and `Failed — 3 delivery attempts`. It also truthfully displayed a seven-day continuous recovery window, no configured long-term-retention policy and no retained long-term restore points, while explicitly distinguishing PITR from separately retained backups.

@@ -7,6 +7,26 @@ public enum BackupProtectionState : byte
     Unavailable = 2
 }
 
+public sealed class BackupRecoveryOptions
+{
+    public const string SectionName = "BackupRecovery";
+
+    public int? RecoveryPointObjectiveMinutes { get; set; }
+    public int? RecoveryTimeObjectiveMinutes { get; set; }
+    public DateTimeOffset? LastSuccessfulExerciseAtUtc { get; set; }
+    public int? LastSuccessfulExerciseDurationMinutes { get; set; }
+    public decimal? LastSuccessfulExercisePointAgeMinutes { get; set; }
+    public DateTimeOffset? NextExerciseDueAtUtc { get; set; }
+}
+
+public sealed record RecoveryServiceEvidence(
+    int? RecoveryPointObjectiveMinutes,
+    int? RecoveryTimeObjectiveMinutes,
+    DateTimeOffset? LastSuccessfulExerciseAtUtc,
+    int? LastSuccessfulExerciseDurationMinutes,
+    decimal? LastSuccessfulExercisePointAgeMinutes,
+    DateTimeOffset? NextExerciseDueAtUtc);
+
 public sealed record BackupRecoveryEvidence(
     bool IsManaged,
     BackupProtectionState State,
@@ -21,6 +41,7 @@ public sealed record BackupRecoveryEvidence(
     string LongTermRetentionPolicy,
     string LongTermRetentionImmutability,
     IReadOnlyList<DateTimeOffset> LongTermRestorePointsUtc,
+    RecoveryServiceEvidence Service,
     string CapabilityMessage)
 {
     public bool IsStale(DateTimeOffset now) => now - ObservedAtUtc > TimeSpan.FromMinutes(15);

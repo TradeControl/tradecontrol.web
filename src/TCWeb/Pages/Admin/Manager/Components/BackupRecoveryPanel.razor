@@ -64,6 +64,24 @@
                 </div>
                 <div class="col-12">
                     <div class="border rounded h-100 p-3">
+                        <div class="small text-uppercase text-muted mb-2">Recovery service confidence</div>
+                        <dl class="row mb-2">
+                            <dt class="col-sm-3">Recovery point objective</dt>
+                            <dd class="col-sm-9">@RecoveryPointObjectiveText</dd>
+                            <dt class="col-sm-3">Recovery time objective</dt>
+                            <dd class="col-sm-9">@RecoveryTimeObjectiveText</dd>
+                            <dt class="col-sm-3">Last successful exercise</dt>
+                            <dd class="col-sm-9">@LastExerciseText</dd>
+                            <dt class="col-sm-3">Next exercise due</dt>
+                            <dd class="col-sm-9">@NextExerciseText</dd>
+                        </dl>
+                        <p class="small text-muted mb-0">
+                            Objectives are service targets, not a promise of zero data loss or instant restoration. A recovery exercise uses an isolated copy; production cutover still requires operator validation and approval.
+                        </p>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="border rounded h-100 p-3">
                         <div class="small text-uppercase text-muted mb-2">Long-term retained backups</div>
                         @if (!_evidence.LongTermRetentionEvidenceAvailable)
                         {
@@ -272,10 +290,32 @@
 
     private string RetentionText => _evidence?.ShortTermRetentionDays is int days ? $"{days} days" : "Not reported";
     private string DifferentialText => _evidence?.DifferentialBackupIntervalHours is int hours ? $"Every {hours} hours" : "Not reported";
+    private string RecoveryPointObjectiveText => _evidence?.Service.RecoveryPointObjectiveMinutes is int minutes
+        ? $"Within {FormatDuration(minutes)}"
+        : "Not published";
+    private string RecoveryTimeObjectiveText => _evidence?.Service.RecoveryTimeObjectiveMinutes is int minutes
+        ? $"Within {FormatDuration(minutes)}"
+        : "Not published";
+    private string LastExerciseText => _evidence?.Service is { LastSuccessfulExerciseAtUtc: { } completed } service
+        ? $"{FormatTime(completed)} — validated in {FormatDuration(service.LastSuccessfulExerciseDurationMinutes)}; recovery point age {FormatMinutes(service.LastSuccessfulExercisePointAgeMinutes)}"
+        : "No successful exercise has been published";
+    private string NextExerciseText => _evidence?.Service.NextExerciseDueAtUtc is DateTimeOffset due
+        ? FormatTime(due)
+        : "Not scheduled";
     private string LatestRecoveryText => _evidence?.LatestRecoverableAtUtc is DateTimeOffset latest
         ? FormatTime(latest)
         : "Exact latest log backup point not reported by the provider";
     private static string FormatTime(DateTimeOffset value) => value.ToLocalTime().ToString("dd MMM yyyy, HH:mm zzz");
+    private static string FormatDuration(int? minutes) => minutes switch
+    {
+        null => "an unreported duration",
+        < 60 => $"{minutes} minutes",
+        _ when minutes % 60 == 0 => $"{minutes / 60} hours",
+        _ => $"{minutes / 60} hours {minutes % 60} minutes"
+    };
+    private static string FormatMinutes(decimal? minutes) => minutes.HasValue
+        ? $"{minutes.Value:0.##} minutes"
+        : "not reported";
 
     private bool CanSubmit => !_submitting
         && _dataLossAcknowledged
