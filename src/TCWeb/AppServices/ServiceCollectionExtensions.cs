@@ -36,8 +36,20 @@ namespace TradeControl.Web.AppServices
                 .Bind(configuration.GetSection(SupportWorkflowOptions.SectionName))
                 .Validate(options => !string.IsNullOrWhiteSpace(options.CatalogueConnectionStringName),
                     "The support workflow catalogue connection name is required.")
+                .Validate(options => options.NotificationMaximumAttempts is >= 1 and <= 10,
+                    "Support notification attempts must be between 1 and 10.")
+                .Validate(options => options.NotificationRetryDelaySeconds is >= 30 and <= 3600,
+                    "Support notification retry delay must be between 30 and 3600 seconds.")
+                .Validate(options => options.NotificationClaimLeaseSeconds is >= 60 and <= 3600
+                    && options.NotificationClaimLeaseSeconds >= options.NotificationRetryDelaySeconds,
+                    "Support notification claim lease must be between 60 and 3600 seconds and no shorter than the retry delay.")
+                .Validate(options => options.NotificationWorkerPollSeconds is >= 10 and <= 300,
+                    "Support notification polling must be between 10 and 300 seconds.")
                 .ValidateOnStart();
             services.AddScoped<ISupportRequestService, SupportRequestService>();
+            services.AddScoped<SupportNotificationRetryService>();
+            if (configuration.GetValue<bool>($"{SupportWorkflowOptions.SectionName}:NotificationRetryEnabled"))
+                services.AddHostedService<SupportNotificationRetryWorker>();
             services.AddOptions<DatabaseCapacityOptions>()
                 .Bind(configuration.GetSection(DatabaseCapacityOptions.SectionName))
                 .Validate(options => options.BasicSafetyThresholdGb is > 0 and <= 1.6m,

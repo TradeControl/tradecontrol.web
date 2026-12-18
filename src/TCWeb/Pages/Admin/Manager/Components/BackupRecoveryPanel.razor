@@ -62,6 +62,41 @@
                         </dl>
                     </div>
                 </div>
+                <div class="col-12">
+                    <div class="border rounded h-100 p-3">
+                        <div class="small text-uppercase text-muted mb-2">Long-term retained backups</div>
+                        @if (!_evidence.LongTermRetentionEvidenceAvailable)
+                        {
+                            <p class="text-muted mb-0">Long-term retention evidence was not available from the provider.</p>
+                        }
+                        else
+                        {
+                            <dl class="row mb-2">
+                                <dt class="col-sm-3">Retention policy</dt>
+                                <dd class="col-sm-9">@_evidence.LongTermRetentionPolicy</dd>
+                                <dt class="col-sm-3">Time-based immutability</dt>
+                                <dd class="col-sm-9">@_evidence.LongTermRetentionImmutability</dd>
+                            </dl>
+                            @if (_evidence.LongTermRestorePointsUtc.Count == 0)
+                            {
+                                <p class="text-muted mb-0">No long-term restore points are currently retained.</p>
+                            }
+                            else
+                            {
+                                <div class="small fw-semibold mb-1">Available retained points</div>
+                                <ul class="mb-0">
+                                    @foreach (var point in _evidence.LongTermRestorePointsUtc)
+                                    {
+                                        <li>@FormatTime(point)</li>
+                                    }
+                                </ul>
+                            }
+                        }
+                        <p class="small text-muted mt-2 mb-0">
+                            These are separately retained backups. The continuous recovery window above is not a schedule of snapshots.
+                        </p>
+                    </div>
+                </div>
             </div>
 
             <div class="small text-muted mt-3">
@@ -143,7 +178,7 @@
             {
                 <div class="table-responsive">
                     <table class="table table-sm align-middle mb-0">
-                        <thead><tr><th>Requested</th><th>Reference</th><th>Type</th><th>State</th><th>Notification</th></tr></thead>
+                        <thead><tr><th>Requested</th><th>Reference</th><th>Type</th><th>Progress</th><th>Notification</th></tr></thead>
                         <tbody>
                         @foreach (var request in _history)
                         {
@@ -151,8 +186,23 @@
                                 <td>@FormatTime(request.RequestedAtUtc)</td>
                                 <td><code>@request.Reference</code></td>
                                 <td>@RequestTypeText(request.RequestType)</td>
-                                <td>@request.State</td>
-                                <td>@request.NotificationState</td>
+                                <td>
+                                    <div>@request.State</div>
+                                    @if (!string.IsNullOrWhiteSpace(request.LatestPublicNote))
+                                    {
+                                        <div class="small text-muted text-break">@request.LatestPublicNote</div>
+                                    }
+                                    @if (request.UpdatedAtUtc > request.RequestedAtUtc)
+                                    {
+                                        <div class="small text-muted">Updated @FormatTime(request.UpdatedAtUtc)</div>
+                                    }
+                                </td>
+                                <td>
+                                    <div>@request.NotificationState</div>
+                                    <div class="small text-muted">
+                                        @NotificationAttemptsText(request.NotificationAttemptCount)
+                                    </div>
+                                </td>
                             </tr>
                         }
                         </tbody>
@@ -280,5 +330,12 @@
         "Recovery" => "Recovery",
         "EventLog" => "Event Viewer",
         _ => value
+    };
+
+    private static string NotificationAttemptsText(int attempts) => attempts switch
+    {
+        0 => "No delivery attempt yet",
+        1 => "1 delivery attempt",
+        _ => $"{attempts} delivery attempts"
     };
 }

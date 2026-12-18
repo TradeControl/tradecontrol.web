@@ -518,6 +518,10 @@ var backupRecoveryPanelSource = File.ReadAllText(Path.Combine(root, "src", "TCWe
     "Manager", "Components", "BackupRecoveryPanel.razor"));
 var supportRequestServiceSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "SupportWorkflow", "SupportRequestService.cs"));
+var supportRetryServiceSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "SupportWorkflow", "SupportNotificationRetryService.cs"));
+var supportRetryWorkerSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
+    "SupportWorkflow", "SupportNotificationRetryWorker.cs"));
 var durableNotificationWorkflowSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
     "SupportWorkflow", "DurableNotificationWorkflow.cs"));
 var supportWorkflowModelsSource = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices",
@@ -563,7 +567,8 @@ Assert(homePageModelSource.Contains("DatabaseCapacityProvider.SupportsScaling", 
 Assert(backupRecoveryModelsSource.Contains("interface IBackupRecoveryProvider", StringComparison.Ordinal)
        && backupRecoveryModelsSource.Contains("EarliestRecoverableAtUtc", StringComparison.Ordinal)
        && backupRecoveryModelsSource.Contains("LatestRecoverableAtUtc", StringComparison.Ordinal)
-       && backupRecoveryModelsSource.Contains("BackupStorageRedundancy", StringComparison.Ordinal),
+       && backupRecoveryModelsSource.Contains("BackupStorageRedundancy", StringComparison.Ordinal)
+       && backupRecoveryModelsSource.Contains("LongTermRestorePointsUtc", StringComparison.Ordinal),
     "Backup and recovery evidence is not provider-neutral or does not represent a continuous recovery window.");
 Assert(notManagedBackupRecoverySource.Contains("SupportsEvidence => false", StringComparison.Ordinal)
        && backupServiceCollectionSource.Contains("IBackupRecoveryProvider, NotManagedBackupRecoveryProvider", StringComparison.Ordinal)
@@ -572,6 +577,9 @@ Assert(notManagedBackupRecoverySource.Contains("SupportsEvidence => false", Stri
        && managerTreeSource.Contains("@if (ShowBackupRecovery)", StringComparison.Ordinal),
     "Non-Azure deployments initialise or expose the managed backup and recovery workspace.");
 Assert(azureBackupRecoverySource.Contains("backupShortTermRetentionPolicies/default", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("backupLongTermRetentionPolicies/default", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("longTermRetentionBackups", StringComparison.Ordinal)
+       && azureBackupRecoverySource.Contains("backupTime", StringComparison.Ordinal)
        && azureBackupRecoverySource.Contains("earliestRestoreDate", StringComparison.Ordinal)
        && azureBackupRecoverySource.Contains("currentBackupStorageRedundancy", StringComparison.Ordinal)
        && azureBackupRecoverySource.Contains("the exact latest point is not returned", StringComparison.Ordinal)
@@ -580,6 +588,8 @@ Assert(azureBackupRecoverySource.Contains("backupShortTermRetentionPolicies/defa
     "The Azure recovery adapter does not read recovery evidence through the managed identity boundary.");
 Assert(backupRecoveryPanelSource.Contains("restoration remains an operator-controlled service", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("does not grant restore or cutover rights", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Long-term retained backups", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("continuous recovery window above is not a schedule of snapshots", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("SubmitRecoveryAsync", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("Support request history", StringComparison.Ordinal)
        && !backupRecoveryPanelSource.Contains("BeginRestore", StringComparison.Ordinal),
@@ -597,6 +607,25 @@ Assert(supportRequestServiceSource.Contains("WHERE r.TenantReference = @tenant",
        && supportRequestServiceSource.Contains("Add(command, \"@tenant\", tenantContext.RequiredTenant.TenantId)",
            StringComparison.Ordinal),
     "Support request history is not constrained to the catalogue tenant resolved for the current host.");
+Assert(supportRequestServiceSource.Contains("OUTER APPLY", StringComparison.Ordinal)
+       && supportRequestServiceSource.Contains("transition.PublicNote IS NOT NULL", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("request.LatestPublicNote", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Updated @FormatTime(request.UpdatedAtUtc)", StringComparison.Ordinal),
+    "Tenant recovery history does not expose the latest safe operator progress note and update time.");
+Assert(supportRetryServiceSource.Contains("UPDLOCK, READPAST, ROWLOCK", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("notification.AttemptCount < @maximumAttempts", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("-@claimLeaseSeconds", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("request.TenantReference = @tenant", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("AND RowVersion = @rowVersion", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("Catalogue.SupportRequestEventEvidence", StringComparison.Ordinal)
+       && supportRetryServiceSource.Contains("Catalogue.RecoveryRequest", StringComparison.Ordinal),
+    "Support notification retry is not tenant-scoped, bounded, atomically claimed or reconstructed from durable evidence.");
+Assert(supportRetryWorkerSource.Contains("tenants.ListEnabled()", StringComparison.Ordinal)
+       && supportRetryWorkerSource.Contains("GetRequiredService<ITenantContext>().Bind(tenant)", StringComparison.Ordinal)
+       && backupServiceCollectionSource.Contains("NotificationRetryEnabled", StringComparison.Ordinal)
+       && backupServiceCollectionSource.Contains("AddHostedService<SupportNotificationRetryWorker>()", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("NotificationAttemptsText", StringComparison.Ordinal),
+    "The support retry worker is not explicitly enabled, tenant-bound or visible through bounded attempt counts.");
 Assert(backupRecoveryPanelSource.Contains("col-12 col-lg-6", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("col-12 col-lg-3", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("class=\"table-responsive\"", StringComparison.Ordinal),
@@ -758,6 +787,7 @@ assertions += await CustomerExitArchiveTests.RunAsync();
 assertions += TemplateBootstrapTests.Run(root);
 assertions += PlatformEmailTests.Run(root);
 assertions += await DurableNotificationWorkflowTests.RunAsync();
+assertions += await SyntheticDatasetExecutionHandlerTests.RunAsync();
 assertions += await OAuthBrokerTests.RunAsync();
 
 var workflowContract = typeof(IVatProductWorkflow);

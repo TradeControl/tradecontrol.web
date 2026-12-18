@@ -93,9 +93,18 @@ public sealed class SupportRequestService(
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             SELECT r.RequestId, r.RequestTypeCode, r.RequestStateCode, r.Summary,
-                   r.RequestedAtUtc, n.NotificationStateCode
+                   r.RequestedAtUtc, r.UpdatedAtUtc, n.NotificationStateCode, n.AttemptCount,
+                   latest.PublicNote
             FROM Catalogue.SupportRequest r
             JOIN Catalogue.SupportRequestNotification n ON n.RequestId = r.RequestId
+            OUTER APPLY
+            (
+                SELECT TOP (1) transition.PublicNote
+                FROM Catalogue.SupportRequestTransition transition
+                WHERE transition.RequestId = r.RequestId
+                  AND transition.PublicNote IS NOT NULL
+                ORDER BY transition.TransitionNumber DESC
+            ) latest
             WHERE r.TenantReference = @tenant
             ORDER BY r.RequestedAtUtc DESC
             OFFSET 0 ROWS FETCH NEXT {Math.Clamp(count, 1, 100)} ROWS ONLY;
@@ -107,8 +116,10 @@ public sealed class SupportRequestService(
         {
             var id = reader.GetGuid(0);
             values.Add(new(id, Reference(id), reader.GetString(1), reader.GetString(2),
-                reader.GetString(3), new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)),
-                reader.GetString(5)));
+                reader.GetString(3),
+                new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)),
+                new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc)),
+                reader.GetString(6), reader.GetInt32(7), reader.IsDBNull(8) ? null : reader.GetString(8)));
         }
         return values;
     }

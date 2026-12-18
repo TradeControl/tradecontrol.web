@@ -17,6 +17,10 @@ public sealed record BackupRecoveryEvidence(
     int? DifferentialBackupIntervalHours,
     string BackupStorageRedundancy,
     bool GeoRestoreAvailable,
+    bool LongTermRetentionEvidenceAvailable,
+    string LongTermRetentionPolicy,
+    string LongTermRetentionImmutability,
+    IReadOnlyList<DateTimeOffset> LongTermRestorePointsUtc,
     string CapabilityMessage)
 {
     public bool IsStale(DateTimeOffset now) => now - ObservedAtUtc > TimeSpan.FromMinutes(15);

@@ -16,5 +16,9 @@ public sealed class NotManagedBackupRecoveryProvider : IBackupRecoveryProvider
             null,
             "Not reported",
             false,
+            false,
+            "Not reported",
+            "Not reported",
+            [],
             "Backup evidence is not managed by this deployment."));
 }

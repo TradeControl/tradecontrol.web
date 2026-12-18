@@ -4,7 +4,7 @@
 
 Give an authorised tenant administrator truthful evidence that the tenant database is protected and a durable route to request operator assistance. The workspace does not grant Azure restore, database replacement or cutover rights.
 
-The first increment is provider-neutral and read-only. Hosted Azure tenants may see the continuous point-in-time recovery window, short-term retention policy, backup storage redundancy, geo-restore indication and evidence freshness. Non-managed deployments neither initialise Azure clients nor render the workspace.
+The evidence surface is provider-neutral and read-only. Hosted Azure tenants may see the continuous point-in-time recovery window, short-term retention policy, backup storage redundancy, geo-restore indication, long-term retention policy and retained long-term restore points. Non-managed deployments neither initialise Azure clients nor render the workspace.
 
 ## Implemented first increment
 
@@ -14,7 +14,7 @@ The first increment is provider-neutral and read-only. Hosted Azure tenants may 
 - **Backup & Recovery** is an Admin Manager workspace under **Infrastructure**, including a mobile layout.
 - The interface explicitly describes evidence rather than promising a restore and states that restoration remains operator controlled.
 
-Long-term retention points, recovery-drill evidence and published RPO/RTO remain subsequent increments.
+The interface distinguishes separately retained long-term backups from the continuous point-in-time recovery window; it does not describe PITR as scheduled snapshots. Recovery-drill evidence and published RPO/RTO remain subsequent increments.
 
 ## Shared durable support workflow
 
@@ -49,10 +49,41 @@ Provider-owned restore/correlation material remains outside the tenant-submitted
 - A read-only catalogue comparison proved the tenant partition: B1 had zero support requests while B8 had twelve (one recovery and eleven Event Viewer). The application history query binds `Catalogue.SupportRequest.TenantReference` to `ITenantContext.RequiredTenant.TenantId`; regression coverage now fixes that boundary.
 - The deployed B8 workspace passed a 390 x 844 viewport check. The document had no horizontal overflow, recovery controls remained within the content column and the history table used its own responsive horizontal container. No additional support request was submitted for this presentation proof.
 - All twelve existing B8 notification records were `Sent` on their first attempt, so the working sandbox recipient was not disrupted to manufacture a live failure.
-- An automated controlled-failure proof now runs the production commit-before-notify orchestration with a test-only sender that always fails. It proves the durable result survives, notification is attempted only after commit and the delivery is marked `Failed` with `DeliveryFailed`. A second case proves that even failure of the notification-state write cannot obscure the committed request. The boundary suite passes with 603 assertions.
+- An automated controlled-failure proof now runs the production commit-before-notify orchestration with a test-only sender that always fails. It proves the durable result survives, notification is attempted only after commit and the delivery is marked `Failed` with `DeliveryFailed`. A second case proves that even failure of the notification-state write cannot obscure the committed request. The complete boundary suite passes with 609 assertions, alongside 26 Cash Statement assertions.
+
+## Operator progress increment
+
+- Catalogue schema 8 defines `Catalogue.proc_SupportRequestTransition` as the operator-only state-change API. It requires the expected current state, applies request-type-specific transitions under a transaction, records an opaque operator identity and requires a bounded public progress note.
+- The tenant runtime is explicitly denied update/delete access to request headers and transitions. Only the separate `tradecontrol_support_operator` role can execute the transition procedure; the API never performs an Azure restore or cutover.
+- Tenant history reads only the latest non-null public note for its own `TenantReference`, together with the authoritative state and update time. No operator identity, provider correlation or internal note is exposed.
+- Infrastructure validation passes for the schema 8 contract. The catalogue upgrade and a controlled transition exercise remain subject to review before sandbox activation.
+- The optional hosted notification worker claims one tenant-scoped `Pending`/`Failed` row atomically with `UPDLOCK`, `READPAST` and `ROWLOCK`, increments the attempt count on claim and completes only while it still owns the returned row version. A dead worker leaves a `Pending` claim that becomes eligible after a longer claim lease; ordinary delivery failures use the shorter retry delay. Attempts stop at the configured maximum.
+- Retry messages are reconstructed from catalogue event/recovery evidence rather than depending on mutable Event Log history. The tenant history displays the delivery attempt count. Integration configuration enables three attempts with a 60-second retry delay and a 30-second poll, but activation remains coupled to the reviewed schema/application deployment.
+- The Azure evidence adapter also reads the long-term-retention policy and the provider's retained backup-point inventory through the same managed-identity boundary. Failure to obtain that optional evidence does not hide the independently verified continuous recovery window.
+- B8 currently reports no configured long-term-retention schedule and no retained long-term backup points. The tenant surface therefore says so explicitly rather than implying that continuous PITR creates scheduled snapshots.
 
 ## Remaining proving slices
 
-1. Add the operator surface/API for controlled state transitions and public notes.
-2. Add a retry worker for pending/failed notifications, with bounded attempts and operator visibility.
-3. Add long-term-retention and recovery-drill evidence without describing PITR as scheduled snapshots.
+1. Review and activate catalogue schema 8, then prove one allowed transition and one stale/forbidden transition without commencing restoration.
+2. Deploy and prove one controlled failed notification becoming `Sent` on retry, plus one exhausted notification remaining visible, without changing the platform support recipient.
+3. Record recovery-drill evidence and publish the agreed RPO/RTO once an operator drill has been completed. Long-term-retention policy and retained-point evidence are implemented read-only; enabling a retention policy remains a separately reviewed platform decision.
+
+## Review checkpoint — end of 17 December 2026
+
+The schema 8, retry-worker, operator-progress, long-term-retention evidence and stale synthetic-queue changes are intentionally uncommitted in `tradecontrol.web` and `tradecontrol.hosting` for human review. No catalogue mutation or application deployment from this increment has occurred.
+
+Validation at this checkpoint:
+
+- `TCWeb` builds with zero warnings and zero errors.
+- The web boundary suite passes 609 assertions and the Cash Statement suite passes 26 assertions.
+- The tenant-platform Bicep template compiles and its infrastructure contract validator passes.
+- `git diff --check` passes in the web repository; only the repository's expected LF-to-CRLF notices are emitted.
+
+Resume in this order so the application never expects a newer catalogue than the catalogue actually provides:
+
+1. Review and checkpoint both repositories.
+2. Apply catalogue schema 8 idempotently and verify the recorded schema version before deploying the web application.
+3. Exercise an allowed operator transition, then prove a stale expected-state or forbidden transition is rejected. Do not enter a restore state.
+4. Deploy the immutable application package and verify B1/B8 live and readiness probes.
+5. In B8, confirm the read-only LTR result, tenant-safe public progress note and bounded notification-attempt display.
+6. Use controlled catalogue test evidence to prove failed-to-sent retry and exhaustion; do not change the real support recipient and do not create another database.

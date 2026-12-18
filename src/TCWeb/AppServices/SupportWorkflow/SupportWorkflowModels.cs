@@ -34,7 +34,10 @@ public sealed record SupportRequestSummary(
     string State,
     string Summary,
     DateTimeOffset RequestedAtUtc,
-    string NotificationState);
+    DateTimeOffset UpdatedAtUtc,
+    string NotificationState,
+    int NotificationAttemptCount,
+    string? LatestPublicNote);
 
 public interface ISupportRequestService
 {
@@ -51,4 +54,9 @@ public sealed class SupportWorkflowOptions
     public const string SectionName = "SupportWorkflow";
     public string CatalogueConnectionStringName { get; set; } = "TenantCatalogue";
     public string RecipientAddress { get; set; } = string.Empty;
+    public bool NotificationRetryEnabled { get; set; }
+    public int NotificationMaximumAttempts { get; set; } = 3;
+    public int NotificationRetryDelaySeconds { get; set; } = 60;
+    public int NotificationClaimLeaseSeconds { get; set; } = 300;
+    public int NotificationWorkerPollSeconds { get; set; } = 30;
 }
