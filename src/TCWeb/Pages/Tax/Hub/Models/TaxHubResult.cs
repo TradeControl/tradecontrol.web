@@ -498,9 +498,11 @@ namespace TradeControl.Web.Pages.Tax.Hub.Models
     {
         public decimal Tolerance { get; init; } = 0.10m;
         public int TotalRows { get; init; }
+        public int AssessedCount { get; init; }
         public int PassCount { get; init; }
         public int WarnCount { get; init; }
         public int FailCount { get; init; }
+        public int OpenCount { get; init; }
         public string Status { get; init; } = "PENDING";
     }
 }

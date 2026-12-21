@@ -1606,6 +1606,10 @@ Assert(taxHubShell.Contains("_state?.SelectedWorkspace == TaxHubWorkspace.Accoun
     "The Accounts workspace no longer selects the chosen financial year's final period.");
 var taxHubService = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "AppServices", "TaxHub",
     "TaxHubService.cs"));
+var taxHubAccountsValidationGrid = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Tax", "Hub",
+    "Components", "TaxHubAccountsValidationGrid.razor"));
+var taxHubResultModels = File.ReadAllText(Path.Combine(root, "src", "TCWeb", "Pages", "Tax", "Hub",
+    "Models", "TaxHubResult.cs"));
 Assert(taxHubService.Contains("t.YearNumber == selectedYear && t.StartOn == periodStartOn.Value",
            StringComparison.Ordinal)
        && taxHubService.Contains("does not belong to the selected financial year", StringComparison.Ordinal),
@@ -1650,6 +1654,14 @@ Assert(taxHubService.Contains("selectedEquityVariance", StringComparison.Ordinal
        && companiesHouseReadinessService.Contains("decimal? equityVariance",
            StringComparison.Ordinal),
     "The filing workspace recalculates the Equity Bridge instead of reusing its validation result.");
+Assert(taxHubService.Contains("cashStatusCode == (short)NodeEnum.CashStatus.Closed", StringComparison.Ordinal)
+       && taxHubService.Contains("isClosed ? GetValidationStatus(variance) : \"OPEN\"", StringComparison.Ordinal)
+       && taxHubService.Contains("var openCount = rows.Count(t => t.Status == \"OPEN\")", StringComparison.Ordinal)
+       && taxHubService.Contains("var assessedCount = passCount + warnCount + failCount", StringComparison.Ordinal)
+       && taxHubResultModels.Contains("public int OpenCount", StringComparison.Ordinal)
+       && taxHubAccountsValidationGrid.Contains("Open years are provisional", StringComparison.Ordinal)
+       && taxHubAccountsValidationGrid.Contains("\"OPEN\" => Color.Info", StringComparison.Ordinal),
+    "Open accounting years are no longer clearly provisional or are still counted as Equity Bridge filing failures.");
 Assert(appServiceRegistration.Contains("ICompaniesHouseSubmissionStagingService", StringComparison.Ordinal)
        && appServiceRegistration.Contains("CompaniesHouseDispatchMode.OfficialTestSingleSend", StringComparison.Ordinal)
        && appServiceRegistration.Contains("ICompaniesHouseSubmissionDispatchService", StringComparison.Ordinal)
@@ -2441,7 +2453,7 @@ Assert(optionsSql.Contains("[IsLive]             BIT            CONSTRAINT [DF_A
        && optionsModelSource.Contains("public bool IsLive { get; set; }", StringComparison.Ordinal)
        && nodeBusinessInitSql.Contains("@IsLive BIT = 1", StringComparison.Ordinal)
        && nodeBusinessInitSql.Contains("\t\t@IsLive,", StringComparison.Ordinal)
-       && postDeploymentSql.Contains("@SQLBuild INT = 25", StringComparison.Ordinal),
+       && postDeploymentSql.Contains("@SQLBuild INT = 26", StringComparison.Ordinal),
     "The authoritative tenant classification is not mapped end to end or no longer fails safe as live.");
 Assert(syntheticPrecheckAt >= 0 && syntheticPrecheckAt < syntheticTransactionAt
        && syntheticBootstrapAt > syntheticTransactionAt

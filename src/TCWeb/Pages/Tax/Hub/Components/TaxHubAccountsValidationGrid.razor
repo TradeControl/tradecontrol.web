@@ -7,9 +7,16 @@
             @Summary.Status
         </MudChip>
         <div class="small text-muted">
-            @Summary.TotalRows years · Pass @Summary.PassCount · Warn @Summary.WarnCount · Fail @Summary.FailCount
+            @Summary.TotalRows years · Pass @Summary.PassCount · Warn @Summary.WarnCount · Fail @Summary.FailCount · Open @Summary.OpenCount
         </div>
     </MudStack>
+
+    @if (Summary.OpenCount > 0)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+            Open years are provisional. Their variance is shown for visibility and does not affect filing validation until the year is closed.
+        </MudAlert>
+    }
 
     <MudGrid Spacing="3">
         @foreach (var item in Items)
@@ -129,6 +136,7 @@
         "FAIL" => "tc-tax-hub-reconciliation-fail",
         "WARN" => "tc-tax-hub-reconciliation-warn",
         "PASS" => "tc-tax-hub-reconciliation-pass",
+        "OPEN" => string.Empty,
         _ => string.Empty
     };
 
@@ -137,6 +145,7 @@
         "FAIL" => Color.Error,
         "WARN" => Color.Warning,
         "PASS" => Color.Success,
+        "OPEN" => Color.Info,
         _ => Color.Default
     };
 }

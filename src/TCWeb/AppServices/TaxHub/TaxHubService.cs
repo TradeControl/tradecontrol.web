@@ -1206,6 +1206,11 @@ namespace TradeControl.Web.AppServices.TaxHub
                 .OrderBy(t => t.YearNumber)
                 .ToListAsync();
 
+            var yearStatuses = await _nodeContext.App_tbYears
+                .AsNoTracking()
+                .Where(year => rows.Select(row => row.YearNumber).Contains(year.YearNumber))
+                .ToDictionaryAsync(year => year.YearNumber, year => year.CashStatusCode);
+
             return rows
                 .Select(t =>
                 {
@@ -1215,7 +1220,9 @@ namespace TradeControl.Web.AppServices.TaxHub
                         + t.OpeningAccountPosition;
 
                     var variance = t.Variance;
-                    var status = GetValidationStatus(variance);
+                    var isClosed = yearStatuses.TryGetValue(t.YearNumber, out var cashStatusCode)
+                        && cashStatusCode == (short)NodeEnum.CashStatus.Closed;
+                    var status = isClosed ? GetValidationStatus(variance) : "OPEN";
 
                     return new TaxHubEquityReconciliationRow
                     {
@@ -1253,12 +1260,14 @@ namespace TradeControl.Web.AppServices.TaxHub
             var passCount = rows.Count(t => t.Status == "PASS");
             var warnCount = rows.Count(t => t.Status == "WARN");
             var failCount = rows.Count(t => t.Status == "FAIL");
+            var openCount = rows.Count(t => t.Status == "OPEN");
+            var assessedCount = passCount + warnCount + failCount;
 
             var status = failCount > 0
                 ? "FAIL"
                 : warnCount > 0
                     ? "WARN"
-                    : rows.Count > 0
+                    : assessedCount > 0
                         ? "PASS"
                         : "PENDING";
 
@@ -1266,9 +1275,11 @@ namespace TradeControl.Web.AppServices.TaxHub
             {
                 Tolerance = ValidationTolerance,
                 TotalRows = rows.Count,
+                AssessedCount = assessedCount,
                 PassCount = passCount,
                 WarnCount = warnCount,
                 FailCount = failCount,
+                OpenCount = openCount,
                 Status = status
             };
         }
@@ -1722,17 +1733,17 @@ namespace TradeControl.Web.AppServices.TaxHub
                 _ => "Pending"
             };
 
-            var primaryValue = summary.TotalRows == 0
+            var primaryValue = summary.AssessedCount == 0
                 ? "—"
-                : $"{summary.PassCount}/{summary.TotalRows}";
+                : $"{summary.PassCount}/{summary.AssessedCount}";
 
             var secondaryValue = summary.TotalRows == 0
                 ? "No validation rows"
-                : $"{summary.FailCount} fail, {summary.WarnCount} warning";
+                : $"{summary.FailCount} fail, {summary.WarnCount} warning, {summary.OpenCount} open";
 
             var detail = summary.TotalRows == 0
                 ? "Equity bridge validation has not returned any rows."
-                : $"Tolerance {summary.Tolerance:#,##0.00;(#,##0.00);-}. PASS {summary.PassCount}, WARN {summary.WarnCount}, FAIL {summary.FailCount}.";
+                : $"Tolerance {summary.Tolerance:#,##0.00;(#,##0.00);-}. PASS {summary.PassCount}, WARN {summary.WarnCount}, FAIL {summary.FailCount}, OPEN {summary.OpenCount}. Open years are provisional and do not affect filing validation.";
 
             return new TaxHubDashboardCard
             {
