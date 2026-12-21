@@ -194,9 +194,47 @@
             }
             else
             {
-                <div class="table-responsive">
+                <div class="d-lg-none d-flex flex-column gap-2" aria-label="Support request history cards">
+                    @foreach (var request in _history)
+                    {
+                        <article class="border rounded p-3">
+                            <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                                <div class="fw-semibold">@RequestTypeText(request.RequestType)</div>
+                                <span class="badge text-bg-light border flex-shrink-0">@request.State</span>
+                            </div>
+
+                            <div class="small text-uppercase text-muted">Reference</div>
+                            <code class="small text-break d-block mb-3">@request.Reference</code>
+
+                            <dl class="row g-2 small mb-0">
+                                <dt class="col-5 text-muted fw-normal">Requested</dt>
+                                <dd class="col-7 mb-0">@FormatTime(request.RequestedAtUtc)</dd>
+                                <dt class="col-5 text-muted fw-normal">Notification</dt>
+                                <dd class="col-7 mb-0">
+                                    <div>@request.NotificationState</div>
+                                    <div class="text-muted">@NotificationAttemptsText(request.NotificationAttemptCount)</div>
+                                </dd>
+                                @if (request.UpdatedAtUtc > request.RequestedAtUtc)
+                                {
+                                    <dt class="col-5 text-muted fw-normal">Updated</dt>
+                                    <dd class="col-7 mb-0">@FormatTime(request.UpdatedAtUtc)</dd>
+                                }
+                            </dl>
+
+                            @if (!string.IsNullOrWhiteSpace(request.LatestPublicNote))
+                            {
+                                <div class="border-top mt-3 pt-3 small">
+                                    <div class="text-muted mb-1">Latest progress</div>
+                                    <div class="text-break">@request.LatestPublicNote</div>
+                                </div>
+                            }
+                        </article>
+                    }
+                </div>
+
+                <div class="table-responsive d-none d-lg-block">
                     <table class="table table-sm align-middle mb-0">
-                        <thead><tr><th>Requested</th><th>Reference</th><th>Type</th><th>Progress</th><th>Notification</th></tr></thead>
+                        <thead><tr><th scope="col">Requested</th><th scope="col">Reference</th><th scope="col">Type</th><th scope="col">Progress</th><th scope="col">Notification</th></tr></thead>
                         <tbody>
                         @foreach (var request in _history)
                         {

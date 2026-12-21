@@ -182,6 +182,16 @@ else
                             </div>
                         </div>
                     }
+                    else if (CompaniesHouseHost.Value.IsProductionDispatch)
+                    {
+                        <div class="alert alert-danger border-2 mb-0" role="status">
+                            <strong>LIVE COMPANIES HOUSE FILING</strong>
+                            <div class="small mt-1">
+                                This deployment uses protected production presenter credentials and the approved live package reference.
+                                A separately confirmed send will file the approved accounts with Companies House.
+                            </div>
+                        </div>
+                    }
 
                     <div class="card shadow-sm">
                         <div class="card-body">
@@ -264,26 +274,42 @@ else
                                     }
                                 </dl>
                                 @if (_existingFiling.State == CompaniesHouseConversationState.Prepared
-                                    && CompaniesHouseHost.Value.DispatchMode == CompaniesHouseDispatchMode.OfficialTestSingleSend)
+                                    && CompaniesHouseHost.Value.CanDispatch)
                                 {
                                     <div class="border border-warning rounded p-3 d-flex flex-column gap-3">
                                         <div>
-                                            <strong>Continue this prepared official-test submission</strong>
+                                            <strong>Continue this prepared @(CompaniesHouseHost.Value.IsProductionDispatch ? "live" : "official-test") submission</strong>
                                             <div class="small text-muted mt-1">
                                                 Preparation was completed, but no request was sent. Continue this retained
                                                 conversation; do not prepare or stage another submission.
                                             </div>
                                         </div>
+                                        @if (!PreparedIntentIsUnlocked)
+                                        {
+                                            <div class="alert alert-info py-2 mb-0" role="status">
+                                                Tenant filing is locked. An administrator must temporarily unlock this exact
+                                                prepared filing before it can be sent.
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="alert alert-warning py-2 mb-0" role="status">
+                                                This filing is temporarily unlocked until
+                                                <span>@_filingLockStatus!.UnlockExpiresAtUtc?.ToLocalTime().ToString("dd MMM yyyy HH:mm zzz")</span>.
+                                                Sending consumes the unlock and immediately relocks the tenant.
+                                            </div>
+                                        }
                                         <div class="form-check">
                                             <input class="form-check-input" type="checkbox" id="confirm-prepared-ch-dispatch"
                                                    @bind="_preparedDispatchConfirmed" />
                                             <label class="form-check-label" for="confirm-prepared-ch-dispatch">
-                                                I understand this sends the existing approved package once to the Companies House official test gateway.
+                                                I understand this sends the existing approved package once to the Companies House
+                                                @(CompaniesHouseHost.Value.IsProductionDispatch ? "live service" : "official test gateway").
                                             </label>
                                         </div>
                                         <div>
                                             <button type="button" class="btn btn-danger"
-                                                    disabled="@(!_preparedDispatchConfirmed || _dispatchingPreparedFiling)"
+                                                    disabled="@(!_preparedDispatchConfirmed || _dispatchingPreparedFiling || !PreparedIntentIsUnlocked)"
                                                     @onclick="DispatchPreparedFiling">
                                                 @(_dispatchingPreparedFiling ? "Sending existing submission…" : "Send existing submission once")
                                             </button>
@@ -348,9 +374,9 @@ else
                                     <div class="d-flex flex-wrap gap-2">
                                         <a class="btn btn-outline-primary"
                                            href="@($"/TaxHub/CompaniesHouse/Preparation/{_existingFiling.PreparationReference}/OfficialTestSubmission.pdf")">
-                                            Download official-test submitted PDF
+                                            Download submitted PDF
                                         </a>
-                                        @if (CompaniesHouseHost.Value.DispatchMode == CompaniesHouseDispatchMode.OfficialTestSingleSend
+                                        @if (CompaniesHouseHost.Value.CanDispatch
                                             && (_existingFiling.State is CompaniesHouseConversationState.Acknowledged
                                                 or CompaniesHouseConversationState.Pending
                                                 or CompaniesHouseConversationState.Parked))
@@ -476,6 +502,13 @@ else
                             control can submit to the official test gateway only. Live filing remains disabled.
                         </div>
                     }
+                    else if (CompaniesHouseHost.Value.IsProductionDispatch)
+                    {
+                        <div class="alert alert-danger mb-0" role="status">
+                            Preparation and immutable approval make no external request. After approval, the separately confirmed
+                            one-send control files the exact approved package with the Companies House live service.
+                        </div>
+                    }
                     else
                     {
                         <div class="alert alert-info mb-0" role="status">
@@ -506,6 +539,7 @@ else
     private bool _preparedDispatchConfirmed;
     private bool _dispatchingPreparedFiling;
     private string? _statusCheckError;
+    private TenantFilingLockStatus? _filingLockStatus;
     private int _activePanelIndex;
     private string? _workspaceKey;
     private readonly HashSet<TaxHubAccountsWorkspaceSection> _loadedSections = [];
@@ -533,6 +567,12 @@ else
         _ =>
             "Gateway acknowledgement is not terminal acceptance. Check this conversation's Companies House status; it must never be replaced by another submission."
     };
+
+    private bool PreparedIntentIsUnlocked =>
+        _existingFiling is { State: CompaniesHouseConversationState.Prepared }
+        && _filingLockStatus is { IsLocked: false }
+        && string.Equals(_filingLockStatus.FilingIntentReference,
+            _existingFiling.ConversationReference, StringComparison.Ordinal);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -572,6 +612,7 @@ else
         _preparedDispatchConfirmed = false;
         _dispatchingPreparedFiling = false;
         _statusCheckError = null;
+        _filingLockStatus = null;
         if (Workspace is null || !Workspace.CompaniesHouse.IsEligible) return;
 
         _filingContinuationLoading = true;
@@ -584,6 +625,9 @@ else
             _existingFiling = await continuation.FindAsync(principal,
                 Workspace.CompaniesHouse.FilingInputs.PeriodStart,
                 Workspace.CompaniesHouse.FilingInputs.PeriodEnd);
+            var filingLock = scope.ServiceProvider.GetService<ITenantFilingLockService>();
+            if (filingLock is not null)
+                _filingLockStatus = await filingLock.GetStatusAsync();
         }
         catch (OperationCanceledException)
         {
@@ -772,6 +816,8 @@ else
                 .GetRequiredService<ICompaniesHouseFilingContinuationService>();
             var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
             await dispatch.DispatchAsync(principal, _existingFiling.ConversationReference);
+            _filingLockStatus = await scope.ServiceProvider
+                .GetRequiredService<ITenantFilingLockService>().GetStatusAsync();
             _existingFiling = await continuation.FindAsync(principal,
                 Workspace!.CompaniesHouse.FilingInputs.PeriodStart,
                 Workspace.CompaniesHouse.FilingInputs.PeriodEnd);

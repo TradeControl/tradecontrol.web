@@ -568,8 +568,8 @@ internal sealed class CompaniesHousePreparationReviewService(
     public async Task<CompaniesHouseOfficialTestSubmittedDocument> ReadOfficialTestSubmittedDocumentAsync(
         string preparationReference, CancellationToken cancellationToken = default)
     {
-        if (hostOptions.Value.DispatchMode != CompaniesHouseDispatchMode.OfficialTestSingleSend)
-            throw new InvalidOperationException("An official-test submitted copy is unavailable in this environment.");
+        if (!hostOptions.Value.CanDispatch)
+            throw new InvalidOperationException("A submitted copy is unavailable in this environment.");
         if (string.IsNullOrWhiteSpace(preparationReference) || preparationReference.Length > 64)
             throw new ArgumentException("A valid preparation reference is required.", nameof(preparationReference));
 
@@ -596,7 +596,7 @@ internal sealed class CompaniesHousePreparationReviewService(
             || string.IsNullOrWhiteSpace(conversation.LastRequestSha256)
             || string.IsNullOrWhiteSpace(conversation.LastResponseSha256))
             throw new InvalidOperationException(
-                "The official-test submission has not received a safely classified acknowledgement.");
+                "The submission has not received a safely classified acknowledgement.");
         if (!string.Equals(conversation.DocumentSha256, preparation.DocumentSha256, StringComparison.Ordinal)
             || !string.Equals(conversation.PackageSha256, preparation.PackageSha256, StringComparison.Ordinal))
             throw new InvalidOperationException("The acknowledged submission no longer matches the retained accounts.");

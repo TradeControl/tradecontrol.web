@@ -238,24 +238,41 @@ namespace TradeControl.Web.AppServices
                         && configuration.GetValue<bool>(
                             $"{CorporationTaxTransactionEngineOptions.SectionName}:FamilyGateEnabled"))
                     services.AddHostedService<CorporationTaxTransactionEngineWorker>();
-                if (configuration.GetValue<CompaniesHouseDispatchMode>(
-                        $"{CompaniesHouseProductHostOptions.SectionName}:DispatchMode")
-                    == CompaniesHouseDispatchMode.OfficialTestSingleSend)
+                var companiesHouseDispatchMode = configuration.GetValue<CompaniesHouseDispatchMode>(
+                    $"{CompaniesHouseProductHostOptions.SectionName}:DispatchMode");
+                if (companiesHouseDispatchMode is CompaniesHouseDispatchMode.OfficialTestSingleSend
+                    or CompaniesHouseDispatchMode.ProductionSingleSend)
                 {
                     services.AddScoped<ICompaniesHouseAuthorityIdentifierSource,
                         AzureCompaniesHouseAuthorityIdentifierSource>();
-                    services.AddSingleton<ICompaniesHouseSubmissionMaterializer,
-                        CompaniesHouseOfficialTestSubmissionMaterializer>();
-                    services.AddSingleton<ICompaniesHouseSubmissionExchange,
-                        CompaniesHouseOfficialTestSubmissionExchange>();
+                    if (companiesHouseDispatchMode == CompaniesHouseDispatchMode.OfficialTestSingleSend)
+                    {
+                        services.AddSingleton<ICompaniesHouseSubmissionMaterializer,
+                            CompaniesHouseOfficialTestSubmissionMaterializer>();
+                        services.AddSingleton<ICompaniesHouseSubmissionExchange,
+                            CompaniesHouseOfficialTestSubmissionExchange>();
+                        services.AddSingleton<ICompaniesHouseStatusRequestMaterializer,
+                            CompaniesHouseOfficialTestStatusRequestMaterializer>();
+                        services.AddSingleton<ICompaniesHouseStatusExchange,
+                            CompaniesHouseOfficialTestStatusExchange>();
+                    }
+                    else
+                    {
+                        services.AddSingleton<ICompaniesHouseSubmissionMaterializer,
+                            CompaniesHouseProductionSubmissionMaterializer>();
+                        services.AddSingleton<ICompaniesHouseSubmissionExchange,
+                            CompaniesHouseProductionSubmissionExchange>();
+                        services.AddSingleton<ICompaniesHouseStatusRequestMaterializer,
+                            CompaniesHouseProductionStatusRequestMaterializer>();
+                        services.AddSingleton<ICompaniesHouseStatusExchange,
+                            CompaniesHouseProductionStatusExchange>();
+                    }
+                    services.AddScoped<ITenantFilingLockService,
+                        CatalogueTenantFilingLockService>();
                     services.AddScoped<ICompaniesHouseSubmissionDispatchService,
                         CompaniesHouseSubmissionDispatchService>();
                     services.AddSingleton<ICompaniesHouseStatusTransactionIdSource,
                         CompaniesHouseStatusTransactionIdSource>();
-                    services.AddSingleton<ICompaniesHouseStatusRequestMaterializer,
-                        CompaniesHouseOfficialTestStatusRequestMaterializer>();
-                    services.AddSingleton<ICompaniesHouseStatusExchange,
-                        CompaniesHouseOfficialTestStatusExchange>();
                     services.AddScoped<ICompaniesHouseSubmissionStatusService,
                         CompaniesHouseSubmissionStatusService>();
                 }

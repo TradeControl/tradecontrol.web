@@ -21,9 +21,16 @@ internal sealed class AzureCompaniesHouseAuthorityIdentifierSource(
         CancellationToken cancellationToken = default)
     {
         var host = options.Value;
-        if (host.AuthorityEnvironment != CompaniesHouseAuthorityEnvironment.OfficialTest
-            || host.DispatchMode != CompaniesHouseDispatchMode.OfficialTestSingleSend)
-            throw new InvalidOperationException("Companies House official-test identity allocation is disabled.");
+        var isOfficialTest = host.AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.OfficialTest
+            && host.DispatchMode == CompaniesHouseDispatchMode.OfficialTestSingleSend;
+        var isProduction = host.AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.Production
+            && host.DispatchMode == CompaniesHouseDispatchMode.ProductionSingleSend;
+        if (!isOfficialTest && !isProduction)
+            throw new InvalidOperationException("Companies House authority identity allocation is disabled.");
+        var authorityEnvironment = isOfficialTest ? "OfficialTest" : "Production";
+        var sequenceFloor = isOfficialTest
+            ? host.OfficialTestSubmissionSequenceFloor
+            : host.ProductionSubmissionSequenceFloor;
         var connectionString = configuration.GetConnectionString(host.WorkflowConnectionName!);
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("The Companies House workflow connection is unavailable.");
@@ -36,30 +43,32 @@ internal sealed class AzureCompaniesHouseAuthorityIdentifierSource(
             DECLARE @allocated int;
             SELECT @allocated = LastAllocated
               FROM Tax.CompaniesHouseAuthoritySequence WITH (UPDLOCK, HOLDLOCK)
-             WHERE AuthorityEnvironment = N'OfficialTest';
+             WHERE AuthorityEnvironment = @authorityEnvironment;
 
             IF @allocated IS NULL
             BEGIN
                 SET @allocated = @floor;
                 INSERT INTO Tax.CompaniesHouseAuthoritySequence
                     (AuthorityEnvironment, LastAllocated, UpdatedAtUtc)
-                VALUES (N'OfficialTest', @allocated, SYSUTCDATETIME());
+                VALUES (@authorityEnvironment, @allocated, SYSUTCDATETIME());
             END
             ELSE
             BEGIN
                 SET @allocated = CASE WHEN @allocated < @floor THEN @floor ELSE @allocated + 1 END;
                 UPDATE Tax.CompaniesHouseAuthoritySequence
                    SET LastAllocated = @allocated, UpdatedAtUtc = SYSUTCDATETIME()
-                 WHERE AuthorityEnvironment = N'OfficialTest';
+                 WHERE AuthorityEnvironment = @authorityEnvironment;
             END;
             SELECT @allocated;
             """, connection, transaction);
-        command.Parameters.AddWithValue("@floor", host.OfficialTestSubmissionSequenceFloor);
+        command.Parameters.AddWithValue("@authorityEnvironment", authorityEnvironment);
+        command.Parameters.AddWithValue("@floor", sequenceFloor);
         var sequence = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
         await transaction.CommitAsync(cancellationToken);
         if (sequence is < 1 or > 99999)
-            throw new InvalidOperationException("The Companies House official-test sequence is exhausted.");
-        return new($"S{sequence:00000}", $"{timeProvider.GetUtcNow():yyyyMMdd}{sequence:00000000}");
+            throw new InvalidOperationException($"The Companies House {authorityEnvironment} sequence is exhausted.");
+        var prefix = isOfficialTest ? 'S' : 'L';
+        return new($"{prefix}{sequence:00000}", $"{timeProvider.GetUtcNow():yyyyMMdd}{sequence:00000000}");
     }
 }
 

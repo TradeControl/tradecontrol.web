@@ -53,6 +53,7 @@ internal sealed class CompaniesHouseSubmissionDispatchService(
     ICompaniesHouseProtectedContentStore contentStore,
     ICategoryTreeStatutoryEvidenceSource categoryTreeEvidence,
     ICategoryTreeSubmissionLockService submissionLocks,
+    ITenantFilingLockService tenantFilingLock,
     ICompaniesHouseFilingAuthorisationPolicy filingAuthorisationPolicy,
     IHttpContextAccessor httpContextAccessor,
     ICompaniesHouseAuthorityIdentifierSource identifierSource,
@@ -111,6 +112,7 @@ internal sealed class CompaniesHouseSubmissionDispatchService(
         ValidateIdentifiers(identifiers);
         var request = await materializer.MaterializeAsync(identifiers, package, document, cancellationToken);
         ValidateMaterialized(request);
+        await tenantFilingLock.ClaimAsync(conversation.Reference, cancellationToken);
         var retainedRequest = await contentStore.WriteAsync(identity.TenantReference,
             "gateway-form-submission-request", request.Content.AsMemory(), cancellationToken);
         if (!string.Equals(retainedRequest.Sha256, request.Sha256, StringComparison.Ordinal))

@@ -23,7 +23,8 @@ public enum CompaniesHousePersistenceMode
 public enum CompaniesHouseDispatchMode
 {
     SendDisabled,
-    OfficialTestSingleSend
+    OfficialTestSingleSend,
+    ProductionSingleSend
 }
 
 /// <summary>
@@ -49,6 +50,14 @@ public sealed class CompaniesHouseProductHostOptions
     public string? EvidenceBlobServiceUri { get; set; }
     public string EvidenceContainerName { get; set; } = "companies-house-evidence";
     public int OfficialTestSubmissionSequenceFloor { get; set; } = 1;
+    public int ProductionSubmissionSequenceFloor { get; set; } = 1;
+
+    public bool CanDispatch => DispatchMode is CompaniesHouseDispatchMode.OfficialTestSingleSend
+        or CompaniesHouseDispatchMode.ProductionSingleSend;
+
+    public bool IsProductionDispatch =>
+        AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.Production
+        && DispatchMode == CompaniesHouseDispatchMode.ProductionSingleSend;
 
     public bool CanSimulateOfficialTestAcceptance =>
         DevelopmentOfficialTestAcceptanceSimulationEnabled
@@ -77,9 +86,14 @@ public sealed class CompaniesHouseProductHostOptionsValidator(IHostEnvironment h
             if (options.OfficialTestSubmissionSequenceFloor is < 1 or > 99999)
                 failures.Add("The official-test submission sequence floor must be between 1 and 99999.");
         }
-        else if (options.AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.Production)
+        else if (options.DispatchMode == CompaniesHouseDispatchMode.ProductionSingleSend)
         {
-            // Production deliberately remains send-disabled until a separately reviewed live phase.
+            if (options.AuthorityEnvironment != CompaniesHouseAuthorityEnvironment.Production)
+                failures.Add("ProductionSingleSend is permitted only for the Companies House production environment.");
+            if (options.PersistenceMode != CompaniesHousePersistenceMode.AzureManaged)
+                failures.Add("ProductionSingleSend requires durable Azure-managed persistence.");
+            if (options.ProductionSubmissionSequenceFloor is < 1 or > 99999)
+                failures.Add("The production submission sequence floor must be between 1 and 99999.");
         }
 
         switch (options.PersistenceMode)

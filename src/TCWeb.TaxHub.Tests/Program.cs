@@ -675,7 +675,10 @@ Assert(supportRetryWorkerSource.Contains("tenants.ListEnabled()", StringComparis
     "The support retry worker is not explicitly enabled, tenant-bound or visible through bounded attempt counts.");
 Assert(backupRecoveryPanelSource.Contains("col-12 col-lg-6", StringComparison.Ordinal)
        && backupRecoveryPanelSource.Contains("col-12 col-lg-3", StringComparison.Ordinal)
-       && backupRecoveryPanelSource.Contains("class=\"table-responsive\"", StringComparison.Ordinal),
+       && backupRecoveryPanelSource.Contains("Support request history cards", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("d-lg-none d-flex flex-column gap-2", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("table-responsive d-none d-lg-block", StringComparison.Ordinal)
+       && backupRecoveryPanelSource.Contains("Latest progress", StringComparison.Ordinal),
     "The recovery evidence, request form or history does not retain its mobile-safe layout boundary.");
 Assert(supportRequestServiceSource.Contains("EventMessageTruncated", StringComparison.Ordinal)
        && supportRequestServiceSource.Contains("Snapshot(eventMessage, 4000)", StringComparison.Ordinal)
@@ -916,6 +919,18 @@ var companiesHouseProduction = new CompaniesHouseProductHostOptions
 };
 Assert(companiesHouseProductionValidator.Validate(null, companiesHouseProduction).Succeeded,
     "The reviewed Azure-managed Companies House persistence boundary was rejected.");
+companiesHouseProduction.DispatchMode = CompaniesHouseDispatchMode.ProductionSingleSend;
+companiesHouseProduction.ProductionSubmissionSequenceFloor = 1;
+Assert(companiesHouseProductionValidator.Validate(null, companiesHouseProduction).Succeeded,
+    "The reviewed production single-send boundary was rejected.");
+companiesHouseProduction.AuthorityEnvironment = CompaniesHouseAuthorityEnvironment.OfficialTest;
+Assert(companiesHouseProductionValidator.Validate(null, companiesHouseProduction).Failed,
+    "Production dispatch was accepted against the official-test authority environment.");
+companiesHouseProduction.AuthorityEnvironment = CompaniesHouseAuthorityEnvironment.Production;
+companiesHouseProduction.ProductionSubmissionSequenceFloor = 100000;
+Assert(companiesHouseProductionValidator.Validate(null, companiesHouseProduction).Failed,
+    "Production dispatch accepted an exhausted submission-sequence floor.");
+companiesHouseProduction.ProductionSubmissionSequenceFloor = 1;
 var companiesHouseOfficialTest = new CompaniesHouseProductHostOptions
 {
     Enabled = true,
@@ -1108,6 +1123,37 @@ await AssertThrowsAsync<InvalidOperationException>(
     "A tampered CH/CT accounts snapshot proof was accepted.");
 var stagedFirst = await stagingService.StageApprovedAsync(stagingApproval.Reference);
 var stagedAgain = await stagingService.StageApprovedAsync(stagingApproval.Reference);
+var lockedStore = new StubCompaniesHouseWorkflowStore(stagingPreparation, stagingApproval);
+var lockedContent = new StubCompaniesHouseProtectedContentStore(new Dictionary<string, byte[]>
+{
+    ["document"] = Encoding.UTF8.GetBytes("document"),
+    ["package"] = Encoding.UTF8.GetBytes("package"),
+    ["full-accounts"] = stagingFullAccounts
+});
+var lockedConversation = await new CompaniesHouseSubmissionStagingService(
+    new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
+    lockedStore, lockedContent, stagingCategoryTreeSource,
+    new StubCategoryTreeSubmissionLockService(), new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
+    Options.Create(new CompaniesHouseProductHostOptions
+    {
+        Enabled = true,
+        DispatchMode = CompaniesHouseDispatchMode.SendDisabled
+    }), TimeProvider.System).StageApprovedAsync(stagingApproval.Reference);
+var lockedGate = new StubTenantFilingLockService(allowClaim: false);
+var lockedExchange = new StubCompaniesHouseSubmissionExchange("LOCKED000001");
+var lockedDispatch = new CompaniesHouseSubmissionDispatchService(
+    new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
+    lockedStore, lockedContent, stagingCategoryTreeSource,
+    new StubCategoryTreeSubmissionLockService(), lockedGate,
+    new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
+    new StubCompaniesHouseAuthorityIdentifierSource(new("R00000", "LOCKED000001")),
+    new StubCompaniesHouseSubmissionMaterializer(), lockedExchange, TimeProvider.System);
+await AssertThrowsAsync<InvalidOperationException>(
+    () => lockedDispatch.DispatchAsync(lockedConversation.ConversationReference),
+    "A tenant filing lock did not deny Companies House dispatch.");
+Assert(lockedGate.ClaimCount == 1 && lockedExchange.ExchangeCount == 0
+       && lockedStore.TryBeginDispatchCount == 0,
+    "A locked tenant reached the durable dispatch claim or external Companies House transport.");
 await AssertThrowsAsync<InvalidOperationException>(
     () => accountsSnapshotService.ReadAcceptedForCorporationTaxAsync(stagingApproval.Reference),
     "A prepared but unaccepted Companies House conversation released the CT accounts hand-off.");
@@ -1115,7 +1161,7 @@ var recordingExchange = new StubCompaniesHouseSubmissionExchange("RECORDED0001")
 var dispatchService = new CompaniesHouseSubmissionDispatchService(
     new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
     stagingStore, stagingContent, stagingCategoryTreeSource, stagingSubmissionLocks,
-    new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
+    new StubTenantFilingLockService(), new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
     new StubCompaniesHouseAuthorityIdentifierSource(new("R00001", "RECORDED0001")),
     new StubCompaniesHouseSubmissionMaterializer(), recordingExchange, TimeProvider.System);
 var dispatched = await dispatchService.DispatchAsync(stagedFirst.ConversationReference);
@@ -1218,7 +1264,7 @@ var ambiguousExchange = new StubCompaniesHouseSubmissionExchange("RECORDED0002",
 var recoveryDispatch = new CompaniesHouseSubmissionDispatchService(
     new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
     recoveryStore, recoveryContent, stagingCategoryTreeSource, stagingSubmissionLocks,
-    new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
+    new StubTenantFilingLockService(), new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
     new StubCompaniesHouseAuthorityIdentifierSource(new("R00002", "RECORDED0002")),
     new StubCompaniesHouseSubmissionMaterializer(), ambiguousExchange, TimeProvider.System);
 var uncertain = await recoveryDispatch.DispatchAsync(recoveryConversation.ConversationReference);
@@ -1263,7 +1309,7 @@ var statusConversation = await statusStaging.StageApprovedAsync(statusApproval.R
 var statusDispatch = new CompaniesHouseSubmissionDispatchService(
     new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
     statusStore, statusContent, stagingCategoryTreeSource, stagingSubmissionLocks,
-    new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
+    new StubTenantFilingLockService(), new CompaniesHouseFilingAuthorisationPolicy(), stagingHttp,
     new StubCompaniesHouseAuthorityIdentifierSource(new("R00003", "RECORDED0003")),
     new StubCompaniesHouseSubmissionMaterializer(),
     new StubCompaniesHouseSubmissionExchange("RECORDED0003"), TimeProvider.System);
@@ -2398,6 +2444,26 @@ Assert(reportingProfilePanel.Contains("VAT registration number", StringCompariso
     && reportingProfilePanel.Contains("_subjectVatNumber", StringComparison.Ordinal)
     && reportingProfilePanel.Contains("Maintained in the reporting subject's organisation details", StringComparison.Ordinal),
     "Indirect-tax reporting still exposes an ambiguous independently editable authority reference.");
+Assert(reportingProfilePanel.Contains("Company number", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("_subjectCompanyNumber", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("six-character Companies House authentication code is a protected filing credential", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("This 10-digit UTR is the HMRC company reference", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("ShowGenericAuthorityReference", StringComparison.Ordinal),
+    "Reporting profiles do not clearly distinguish public authority identifiers from filing, activation or payment credentials.");
+Assert(reportingProfilePanel.Contains("This profile cannot be saved yet.", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("Values entered below are not retained", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("disabled=\"@(!CanSave)\"", StringComparison.Ordinal)
+    && reportingProfilePanel.Contains("SourceRequiredButMissing", StringComparison.Ordinal),
+    "A reporting profile can appear saveable when its required statutory Tax Source has not been commissioned.");
+var balanceSheetProjection = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4",
+    "Cash", "Functions", "fnTaxBizBalanceSheet.sql"));
+Assert(balanceSheetProjection.Contains("CASE mapping.TagCode", StringComparison.Ordinal)
+    && balanceSheetProjection.Contains("BalanceSheet.CreditorsDueAfterOneYear", StringComparison.Ordinal)
+    && !balanceSheetProjection.Contains("CASE mapping.MappingRoot", StringComparison.Ordinal),
+    "The statutory balance-sheet maturity classification is coupled to a Category Tree root instead of Tax Tag semantics.");
+Assert(reportingProfilePanel.Contains("a.JurisdictionCode==_jurisdiction", StringComparison.Ordinal)
+    && !reportingProfilePanel.Contains("applicableCodes.Contains", StringComparison.Ordinal),
+    "The reporting-profile editor cannot create the first profile because available types depend on existing profiles.");
 var profileSaveSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "Cash",
     "Stored Procedures", "proc_ReportingProfileSave.sql"));
 var readinessSql = File.ReadAllText(Path.Combine(root, "src", "sqlnode", "src", "tcNodeDb4", "App",
@@ -3371,7 +3437,8 @@ Assert(accountsWorkspaceView.Contains("File Your Accounts", StringComparison.Ord
     && accountsWorkspaceView.Contains("EXISTING FILING — DO NOT RESUBMIT", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("Continue the existing Companies House filing", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("continuation.FindAsync", StringComparison.Ordinal)
-    && accountsWorkspaceView.Contains("Continue this prepared official-test submission", StringComparison.Ordinal)
+    && accountsWorkspaceView.Contains("Continue this prepared @(CompaniesHouseHost.Value.IsProductionDispatch", StringComparison.Ordinal)
+    && accountsWorkspaceView.Contains("LIVE COMPANIES HOUSE FILING", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("Send existing submission once", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("dispatch.DispatchAsync(principal, _existingFiling.ConversationReference)", StringComparison.Ordinal)
     && !accountsWorkspaceView.Contains("StageApprovedAsync(principal, _existingFiling", StringComparison.Ordinal)
@@ -4072,6 +4139,24 @@ file sealed class StubCompaniesHouseProtectedContentStore(IReadOnlyDictionary<st
         var bytes = _content[reference];
         return Task.FromResult(new CompaniesHouseProtectedContent(reference, expectedSha256,
             bytes.LongLength, bytes));
+    }
+}
+
+file sealed class StubTenantFilingLockService(bool allowClaim = true) : ITenantFilingLockService
+{
+    public int ClaimCount { get; private set; }
+
+    public Task<TenantFilingLockStatus> GetStatusAsync(
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new TenantFilingLockStatus(!allowClaim, null, null));
+
+    public Task ClaimAsync(string filingIntentReference,
+        CancellationToken cancellationToken = default)
+    {
+        ClaimCount++;
+        return allowClaim
+            ? Task.CompletedTask
+            : Task.FromException(new InvalidOperationException("Tenant filing is locked."));
     }
 }
 
