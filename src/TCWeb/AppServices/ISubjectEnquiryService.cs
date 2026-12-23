@@ -35,6 +35,7 @@ namespace TradeControl.Web.AppServices
         string InvoiceNumber,
         string SubjectName,
         string InvoiceType,
+        NodeEnum.CashPolarity CashPolarity,
         DateTime InvoicedOn,
         double InvoiceValue,
         double TaxValue,

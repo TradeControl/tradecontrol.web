@@ -411,6 +411,26 @@ else if (_draft is not null && _editContext is not null)
                                     </div>
                                 </section>
                             }
+                            else if (CompaniesHouseHost.Value.DispatchMode == CompaniesHouseDispatchMode.ProductionSingleSend)
+                            {
+                                <section class="card border-warning border-2" aria-labelledby="ch-live-stage-title">
+                                    <div class="card-body">
+                                        <div class="badge bg-danger mb-2">LIVE FILING — STAGING ONLY</div>
+                                        <h4 id="ch-live-stage-title" class="h6">Create the Companies House filing intent</h4>
+                                        <p class="small">
+                                            This retains a durable filing conversation for the exact approved package above.
+                                            It makes <strong>no request</strong> to Companies House and cannot file the accounts.
+                                            After staging, an administrator must temporarily unlock this exact intent before the
+                                            separate one-send control becomes available.
+                                        </p>
+                                        <button type="button" class="btn btn-warning"
+                                                disabled="@_staging"
+                                                @onclick="StageProductionIntent">
+                                            @(_staging ? "Creating filing intent…" : "Create live filing intent — does not send")
+                                        </button>
+                                    </div>
+                                </section>
+                            }
                         }
                     </div>
                 </section>
@@ -454,6 +474,7 @@ else if (_draft is not null && _editContext is not null)
     private CompaniesHouseFilingStatus? _filingStatus;
     private bool _testSubmissionConfirmed;
     private bool _submitting;
+    private bool _staging;
     private string _revisionNonCompliance = string.Empty;
     private string _revisionSignificantAmendments = string.Empty;
 
@@ -487,6 +508,7 @@ else if (_draft is not null && _editContext is not null)
         _approvalConfirmed = false;
         _filingStatus = null;
         _testSubmissionConfirmed = false;
+        _staging = false;
         _preparedInputsChanged = false;
         _discardConfirmationRequested = false;
         _discarding = false;
@@ -667,6 +689,33 @@ else if (_draft is not null && _editContext is not null)
         finally
         {
             _submitting = false;
+        }
+    }
+
+    private async Task StageProductionIntent()
+    {
+        if (_approval is null || _staging) return;
+        _staging = true;
+        _errors = Array.Empty<string>();
+        try
+        {
+            var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+            var staging = Services.GetRequiredService<ICompaniesHouseSubmissionStagingService>();
+            var staged = await staging.StageApprovedAsync(principal, _approval.Reference);
+            if (FilingStatusChanged.HasDelegate)
+            {
+                await FilingStatusChanged.InvokeAsync(new CompaniesHouseFilingStatus(
+                    staged.ConversationReference, null, staged.State, false, staged.StagedAtUtc));
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            _errors = [exception.Message];
+        }
+        finally
+        {
+            _staging = false;
         }
     }
 

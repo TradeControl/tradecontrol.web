@@ -99,25 +99,39 @@ namespace TradeControl.Web.AppServices
                 .ToListAsync(cancellationToken);
 
             var invoiceNumbers = rows.Select(row => row.InvoiceNumber).ToArray();
-            var subjectNames = await (
+            var invoiceMetadata = await (
                     from invoice in _nodeContext.Invoice_tbInvoices.AsNoTracking()
                     join subject in _nodeContext.Subject_tbSubjects.AsNoTracking()
                         on invoice.SubjectCode equals subject.SubjectCode
+                    join type in _nodeContext.Invoice_tbTypes.AsNoTracking()
+                        on invoice.InvoiceTypeCode equals type.InvoiceTypeCode
                     where invoiceNumbers.Contains(invoice.InvoiceNumber)
-                    select new { invoice.InvoiceNumber, subject.SubjectName })
-                .ToDictionaryAsync(item => item.InvoiceNumber, item => item.SubjectName, cancellationToken);
+                    select new
+                    {
+                        invoice.InvoiceNumber,
+                        subject.SubjectName,
+                        type.CashPolarityCode
+                    })
+                .ToDictionaryAsync(item => item.InvoiceNumber, cancellationToken);
 
             var items = rows
-                .Select(o => new SubjectEnquiryInvoiceItem(
-                    o.InvoiceNumber,
-                    subjectNames.TryGetValue(o.InvoiceNumber, out var subjectName) ? subjectName : string.Empty,
-                    o.InvoiceType,
-                    o.InvoicedOn,
-                    Convert.ToDouble(o.InvoiceValue),
-                    Convert.ToDouble(o.TaxValue),
-                    Convert.ToDouble(o.TotalPaidValue),
-                    o.InvoiceStatus,
-                    $"/Invoice/Register?invoiceNumber={Uri.EscapeDataString(o.InvoiceNumber)}"))
+                .Select(o =>
+                {
+                    invoiceMetadata.TryGetValue(o.InvoiceNumber, out var metadata);
+                    return new SubjectEnquiryInvoiceItem(
+                        o.InvoiceNumber,
+                        metadata?.SubjectName ?? string.Empty,
+                        o.InvoiceType,
+                        metadata is null
+                            ? NodeEnum.CashPolarity.Neutral
+                            : (NodeEnum.CashPolarity)metadata.CashPolarityCode,
+                        o.InvoicedOn,
+                        Convert.ToDouble(o.InvoiceValue),
+                        Convert.ToDouble(o.TaxValue),
+                        Convert.ToDouble(o.TotalPaidValue),
+                        o.InvoiceStatus,
+                        $"/Invoice/Register?invoiceNumber={Uri.EscapeDataString(o.InvoiceNumber)}");
+                })
                 .ToList();
 
             return new SubjectEnquiryPageResult<SubjectEnquiryInvoiceItem>

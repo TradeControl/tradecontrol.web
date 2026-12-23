@@ -373,7 +373,9 @@ else
                                 {
                                     <div class="d-flex flex-wrap gap-2">
                                         <a class="btn btn-outline-primary"
-                                           href="@($"/TaxHub/CompaniesHouse/Preparation/{_existingFiling.PreparationReference}/OfficialTestSubmission.pdf")">
+                                           href="@(CompaniesHouseHost.Value.AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.Production
+                                               ? $"/TaxHub/CompaniesHouse/Preparation/{_existingFiling.PreparationReference}/Submission.pdf"
+                                               : $"/TaxHub/CompaniesHouse/Preparation/{_existingFiling.PreparationReference}/OfficialTestSubmission.pdf")">
                                             Download submitted PDF
                                         </a>
                                         @if (CompaniesHouseHost.Value.CanDispatch
@@ -557,7 +559,9 @@ else
     private string ExistingFilingMessage => _existingFiling?.State switch
     {
         CompaniesHouseConversationState.Accepted =>
-            "Companies House reports this official-test submission as accepted. It remains test evidence, not a live filing.",
+            CompaniesHouseHost.Value.AuthorityEnvironment == CompaniesHouseAuthorityEnvironment.Production
+                ? "Companies House reports this live filing as accepted."
+                : "Companies House reports this official-test submission as accepted. It remains test evidence, not a live filing.",
         CompaniesHouseConversationState.Rejected =>
             "Companies House rejected this submission. The same approved package cannot be resubmitted.",
         CompaniesHouseConversationState.Pending =>

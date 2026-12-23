@@ -568,8 +568,6 @@ internal sealed class CompaniesHousePreparationReviewService(
     public async Task<CompaniesHouseOfficialTestSubmittedDocument> ReadOfficialTestSubmittedDocumentAsync(
         string preparationReference, CancellationToken cancellationToken = default)
     {
-        if (!hostOptions.Value.CanDispatch)
-            throw new InvalidOperationException("A submitted copy is unavailable in this environment.");
         if (string.IsNullOrWhiteSpace(preparationReference) || preparationReference.Length > 64)
             throw new ArgumentException("A valid preparation reference is required.", nameof(preparationReference));
 

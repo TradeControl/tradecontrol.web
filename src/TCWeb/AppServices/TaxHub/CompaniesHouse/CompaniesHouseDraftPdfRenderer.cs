@@ -14,6 +14,8 @@ public interface ICompaniesHouseDraftPdfRenderer
     byte[] Render(byte[] retainedIxbrl, string sourceSha256);
     byte[] RenderOfficialTestSubmission(byte[] retainedIxbrl, string sourceSha256,
         string submissionNumber, DateTimeOffset submittedAtUtc);
+    byte[] RenderLiveSubmission(byte[] retainedIxbrl, string sourceSha256,
+        string submissionNumber, DateTimeOffset submittedAtUtc);
 }
 
 public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRenderer
@@ -31,11 +33,20 @@ public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRend
         if (string.IsNullOrWhiteSpace(submissionNumber) || submissionNumber.Length != 6)
             throw new ArgumentException("A valid official-test submission number is required.",
                 nameof(submissionNumber));
-        return Render(retainedIxbrl, sourceSha256, submissionNumber, submittedAtUtc);
+        return Render(retainedIxbrl, sourceSha256, submissionNumber, submittedAtUtc, false);
+    }
+
+    public byte[] RenderLiveSubmission(byte[] retainedIxbrl, string sourceSha256,
+        string submissionNumber, DateTimeOffset submittedAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(submissionNumber) || submissionNumber.Length != 6)
+            throw new ArgumentException("A valid live submission number is required.",
+                nameof(submissionNumber));
+        return Render(retainedIxbrl, sourceSha256, submissionNumber, submittedAtUtc, true);
     }
 
     private static byte[] Render(byte[] retainedIxbrl, string sourceSha256,
-        string? submissionNumber, DateTimeOffset? submittedAtUtc)
+        string? submissionNumber, DateTimeOffset? submittedAtUtc, bool liveSubmission = false)
     {
         ArgumentNullException.ThrowIfNull(retainedIxbrl);
         if (retainedIxbrl.Length == 0)
@@ -50,18 +61,21 @@ public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRend
             ?? throw new InvalidOperationException("The retained document does not contain the statutory accounts presentation.");
 
         using var document = new PdfDocument();
-        var officialTest = submissionNumber is not null;
-        document.Info.Title = officialTest
-            ? $"Companies House official-test accounts {submissionNumber}"
-            : "Companies House accounts draft";
-        document.Info.Subject = officialTest
-            ? $"OFFICIAL TEST - NOT LIVE FILED. Submission {submissionNumber}. Source iXBRL SHA-256 {sourceSha256.ToUpperInvariant()}"
-            : $"DRAFT - NOT FILED. Source iXBRL SHA-256 {sourceSha256.ToUpperInvariant()}";
+        document.Info.Title = submissionNumber is null
+            ? "Companies House accounts draft"
+            : liveSubmission
+                ? $"Companies House filed accounts {submissionNumber}"
+                : $"Companies House official-test accounts {submissionNumber}";
+        document.Info.Subject = submissionNumber is null
+            ? $"DRAFT - NOT FILED. Source iXBRL SHA-256 {sourceSha256.ToUpperInvariant()}"
+            : liveSubmission
+                ? $"LIVE FILED. Submission {submissionNumber}. Source iXBRL SHA-256 {sourceSha256.ToUpperInvariant()}"
+                : $"OFFICIAL TEST - NOT LIVE FILED. Submission {submissionNumber}. Source iXBRL SHA-256 {sourceSha256.ToUpperInvariant()}";
         document.Info.Author = "Trade Control";
         document.Info.Creator = "Trade Control Tax Hub";
 
         var writer = new DraftWriter(document, sourceSha256.ToUpperInvariant(),
-            submissionNumber, submittedAtUtc);
+            submissionNumber, submittedAtUtc, liveSubmission);
         writer.Render(accounts);
         writer.Complete();
 
@@ -93,6 +107,7 @@ public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRend
         private readonly string _sourceSha256;
         private readonly string? _submissionNumber;
         private readonly DateTimeOffset? _submittedAtUtc;
+        private readonly bool _liveSubmission;
         private readonly XFont _body = new("TradeControl Sans", 9.5, XFontStyleEx.Regular);
         private readonly XFont _bodyBold = new("TradeControl Sans", 9.5, XFontStyleEx.Bold);
         private readonly XFont _h1 = new("TradeControl Sans", 18, XFontStyleEx.Bold);
@@ -103,12 +118,13 @@ public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRend
         private double _y;
 
         public DraftWriter(PdfDocument document, string sourceSha256,
-            string? submissionNumber, DateTimeOffset? submittedAtUtc)
+            string? submissionNumber, DateTimeOffset? submittedAtUtc, bool liveSubmission)
         {
             _document = document;
             _sourceSha256 = sourceSha256;
             _submissionNumber = submissionNumber;
             _submittedAtUtc = submittedAtUtc;
+            _liveSubmission = liveSubmission;
             NewPage();
         }
 
@@ -263,8 +279,11 @@ public sealed class CompaniesHouseDraftPdfRenderer : ICompaniesHouseDraftPdfRend
             _graphics!.DrawLine(XPens.LightGray, Margin, y - 7, Margin + ContentWidth, y - 7);
             var evidenceLabel = _submissionNumber is null
                 ? "DRAFT - NOT FILED"
-                : $"OFFICIAL TEST - NOT LIVE FILED | Submission {_submissionNumber} | " +
-                  $"{_submittedAtUtc!.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC";
+                : _liveSubmission
+                    ? $"LIVE FILED | Submission {_submissionNumber} | " +
+                      $"{_submittedAtUtc!.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC"
+                    : $"OFFICIAL TEST - NOT LIVE FILED | Submission {_submissionNumber} | " +
+                      $"{_submittedAtUtc!.Value.UtcDateTime:yyyy-MM-dd HH:mm} UTC";
             _graphics.DrawString(evidenceLabel,
                 _small, XBrushes.DimGray, new XRect(Margin, y, ContentWidth - 45, 18), XStringFormats.TopLeft);
             _graphics.DrawString($"Page {pageNumber}", _small, XBrushes.DimGray,

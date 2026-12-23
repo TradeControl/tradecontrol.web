@@ -338,20 +338,10 @@
 
     private string GetInvoiceRowClass(SubjectEnquiryInvoiceItem item)
     {
-        if (_summary is null)
-            return string.Empty;
-
-        var invoiceType = item.InvoiceType ?? string.Empty;
-        var isCredit = invoiceType.Contains("Credit", StringComparison.OrdinalIgnoreCase);
-        var isDebitOrInvoice = invoiceType.Contains("Debit", StringComparison.OrdinalIgnoreCase)
-            || invoiceType.Contains("Invoice", StringComparison.OrdinalIgnoreCase);
-
-        return _summary.CashPolarity switch
+        return item.CashPolarity switch
         {
-            NodeEnum.CashPolarity.Expense when isCredit => "table-success",
-            NodeEnum.CashPolarity.Expense when isDebitOrInvoice => "table-danger",
-            NodeEnum.CashPolarity.Income when isCredit => "table-danger",
-            NodeEnum.CashPolarity.Income when isDebitOrInvoice => "table-success",
+            NodeEnum.CashPolarity.Expense => "table-danger",
+            NodeEnum.CashPolarity.Income => "table-success",
             _ => string.Empty
         };
     }

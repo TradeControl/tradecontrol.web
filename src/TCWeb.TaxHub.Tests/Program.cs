@@ -1315,7 +1315,7 @@ var statusDispatch = new CompaniesHouseSubmissionDispatchService(
     new StubCompaniesHouseSubmissionExchange("RECORDED0003"), TimeProvider.System);
 var statusAcknowledgement = await statusDispatch.DispatchAsync(statusConversation.ConversationReference);
 var originalRequestSha = statusStore.ActiveConversation!.LastRequestSha256;
-var statusExchange = new StubCompaniesHouseStatusExchange("R00003",
+var statusExchange = new StubCompaniesHouseStatusExchange("E0000064947-R00003",
     CompaniesHouseSubmissionStatusCode.Pending, CompaniesHouseSubmissionStatusCode.Accept);
 var statusService = new CompaniesHouseSubmissionStatusService(
     new StubCompaniesHouseWorkflowIdentityAccessor(new(stagingTenant, "subject", "SA", "HOME")),
@@ -1570,7 +1570,11 @@ var retainedDownloadBytes = new byte[] { 0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e };
 var retainedPdfBytes = new byte[] { 0x25, 0x50, 0x44, 0x46 };
 var downloadController = new TaxHubCompaniesHouseController(
     new StubCompaniesHousePreparationReviewService(retainedDownloadBytes),
-    new StubCompaniesHouseDraftPdfRenderer(retainedPdfBytes))
+    new StubCompaniesHouseDraftPdfRenderer(retainedPdfBytes),
+    Options.Create(new CompaniesHouseProductHostOptions
+    {
+        AuthorityEnvironment = CompaniesHouseAuthorityEnvironment.OfficialTest
+    }))
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };
@@ -3442,6 +3446,10 @@ Assert(accountsWorkspaceView.Contains("File Your Accounts", StringComparison.Ord
     && accountsWorkspaceView.Contains("Send existing submission once", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("dispatch.DispatchAsync(principal, _existingFiling.ConversationReference)", StringComparison.Ordinal)
     && !accountsWorkspaceView.Contains("StageApprovedAsync(principal, _existingFiling", StringComparison.Ordinal)
+    && filingInputsView.Contains("Create live filing intent — does not send", StringComparison.Ordinal)
+    && filingInputsView.Contains("StageProductionIntent", StringComparison.Ordinal)
+    && filingInputsView.Contains("staging.StageApprovedAsync(principal, _approval.Reference)", StringComparison.Ordinal)
+    && filingInputsView.Contains("makes <strong>no request</strong> to Companies House", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("Check Companies House status", StringComparison.Ordinal)
     && accountsWorkspaceView.Contains("status.CheckAsync", StringComparison.Ordinal)
     && yearEndReviewView.Contains("subject-balances/v1", StringComparison.Ordinal)
@@ -3574,9 +3582,14 @@ Assert(subjectEnquiryServiceSource.Contains("/Invoice/Register?invoiceNumber=", 
     && subjectEnquiryShell.Split("rel=\"noopener\"", StringSplitOptions.None).Length - 1 == 4,
     "Subject Browser invoice/payment drill-throughs no longer open safely in a new tab or the invoice link misses Invoice Register.");
 Assert(subjectEnquiryServiceSource.Contains("subject.SubjectName", StringComparison.Ordinal)
+    && subjectEnquiryServiceSource.Contains("type.CashPolarityCode", StringComparison.Ordinal)
     && subjectEnquiryShell.Contains("_summary?.IsStructural == true", StringComparison.Ordinal)
-    && subjectEnquiryShell.Contains("@item.SubjectName", StringComparison.Ordinal),
-    "Structural Subject enquiries no longer identify the associated Subject in aggregate invoice and payment rows.");
+    && subjectEnquiryShell.Contains("@item.SubjectName", StringComparison.Ordinal)
+    && subjectEnquiryShell.Contains("return item.CashPolarity switch", StringComparison.Ordinal)
+    && subjectEnquiryShell.Contains("NodeEnum.CashPolarity.Expense => \"table-danger\"", StringComparison.Ordinal)
+    && subjectEnquiryShell.Contains("NodeEnum.CashPolarity.Income => \"table-success\"", StringComparison.Ordinal)
+    && !subjectEnquiryShell.Contains("invoiceType.Contains", StringComparison.Ordinal),
+    "Subject enquiry rows no longer identify their Subject or colour invoices by authoritative document cash polarity.");
 Assert(cashManagerServiceSource.Contains("GetPaymentNavigationTargetAsync", StringComparison.Ordinal)
     && cashManagerServiceSource.Contains("item.PaidOn", StringComparison.Ordinal)
     && cashManagerServiceSource.Contains("period.StartOn <= payment.PaidOn", StringComparison.Ordinal)
@@ -3954,6 +3967,8 @@ file sealed class StubCompaniesHouseDraftPdfRenderer(byte[] bytes) : ICompaniesH
 {
     public byte[] Render(byte[] retainedIxbrl, string sourceSha256) => bytes;
     public byte[] RenderOfficialTestSubmission(byte[] retainedIxbrl, string sourceSha256,
+        string submissionNumber, DateTimeOffset submittedAtUtc) => bytes;
+    public byte[] RenderLiveSubmission(byte[] retainedIxbrl, string sourceSha256,
         string submissionNumber, DateTimeOffset submittedAtUtc) => bytes;
 }
 

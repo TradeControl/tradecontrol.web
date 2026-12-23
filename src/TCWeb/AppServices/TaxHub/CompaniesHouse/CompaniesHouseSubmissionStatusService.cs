@@ -174,8 +174,8 @@ internal sealed class CompaniesHouseSubmissionStatusService(
                 response.Content.AsSpan()).TransactionId, transactionId);
             var statuses = serializer.ParseSubmissionStatuses(response.Content.AsSpan());
             if (statuses.Count != 1
-                || !string.Equals(statuses[0].SubmissionNumber, conversation.SubmissionNumber,
-                    StringComparison.Ordinal))
+                || !MatchesSubmissionNumber(statuses[0].SubmissionNumber,
+                    conversation.SubmissionNumber))
                 throw new InvalidOperationException("The status response does not identify this submission uniquely.");
             var status = ValidateStatus(statuses[0], identity.TenantReference,
                 conversation.CompanyIdentitySha256);
@@ -361,6 +361,18 @@ internal sealed class CompaniesHouseSubmissionStatusService(
             ExaminerComment = Optional(status.ExaminerComment, 1024, nameof(status.ExaminerComment)),
             Errors = errors
         };
+    }
+
+    private static bool MatchesSubmissionNumber(string reported, string expected)
+    {
+        if (string.Equals(reported, expected, StringComparison.Ordinal)) return true;
+
+        var suffix = $"-{expected}";
+        if (!reported.EndsWith(suffix, StringComparison.Ordinal)) return false;
+
+        var authorityPrefix = reported[..^suffix.Length];
+        return authorityPrefix.Length is > 0 and <= 32
+               && authorityPrefix.All(char.IsLetterOrDigit);
     }
 
     private static IReadOnlyList<CompaniesHouseError> ValidateErrors(
