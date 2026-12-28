@@ -2,6 +2,8 @@
 
 ## Status
 
+The 21 December 2026 HMRC technical response requested fresh sandbox evidence across all declared endpoints using different hardware and users. [Phase 6.8](phase-6.8-hmrc-sandbox-evidence-refresh.md) records the follow-up workplan. Production access remains under review.
+
 The initial production-access request was sent to the Software Developers Support Team at 15:17 BST on 2 October 2026. They replied on 14 October 2026 with procedural guidance to use **Developer Hub → Applications → Get production credentials** once testing is complete. The green control is visible for the `Trade Control Tax Hub` sandbox application. HMRC stated that it is withheld when an application is subscribed to APIs that are unavailable in production.
 
 This is an eligibility and process signal, not production approval. The response did not answer the two disclosed fraud-header questions. Phase 6.6 remains accepted and the VAT product remains technically approval-ready. The production-credentials request was submitted on 2 November 2026 and is under HMRC review; production access has not been granted, no production credentials have been issued, no live VAT return has been filed and Trade Control is not yet recorded as compatible software.

@@ -9,8 +9,9 @@ The VAT product workflow is technically approval-ready and the shared multi-tena
 - [Work Plan 6](tax-hub-workplan-6.md) governs the Objective 5 VAT workflow.
 - [Phase 6.6 readiness evidence](phase-6.6-hmrc-approval-readiness.md) records the accepted technical approval gate.
 - [Phase 6.7 production approval](phase-6.7-hmrc-production-approval.md) records the current external process and next actions.
+- [Phase 6.8 sandbox evidence refresh](phase-6.8-hmrc-sandbox-evidence-refresh.md) covers preparation and the two-device follow-up for HMRC.
 - [VAT approval evidence package](approval/README.md) defines the public, non-secret B3/B4 commissioning matrix and protected-evidence boundary.
 - Phase 6.1–6.5 records provide implementation evidence for setup, obligations, review and filing history.
 - [Brexit VAT surface](brexit-vat-surface.md) and [legacy VAT SQL surface](tax-hub-vat-surface-sql.md) are historical references, not current workflow authority.
 
-The next action is human review and freeze of the corrected baseline, followed by fresh B5/B6 commissioning with a pre-I/O live kill-switch check. The B3/B4 sandbox writes were separately authorised and are complete; this documentation does not authorise any further sandbox write, production access, acceptance of terms, a production filing or public listing.
+Phase 6.8 records the completed tenant preparation and the remaining filing-day checks. Each sandbox filing requires separate owner approval.

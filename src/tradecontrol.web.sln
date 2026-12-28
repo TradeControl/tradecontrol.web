@@ -75,6 +75,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "vat", "vat", "{E001F5DB-9EB
 		..\docs\projects\tax\vat\phase-6.5-vat-filing-history.md = ..\docs\projects\tax\vat\phase-6.5-vat-filing-history.md
 		..\docs\projects\tax\vat\phase-6.6-hmrc-approval-readiness.md = ..\docs\projects\tax\vat\phase-6.6-hmrc-approval-readiness.md
 		..\docs\projects\tax\vat\phase-6.7-hmrc-production-approval.md = ..\docs\projects\tax\vat\phase-6.7-hmrc-production-approval.md
+		..\docs\projects\tax\vat\phase-6.8-hmrc-sandbox-evidence-refresh.md = ..\docs\projects\tax\vat\phase-6.8-hmrc-sandbox-evidence-refresh.md
 		..\docs\projects\tax\vat\README.md = ..\docs\projects\tax\vat\README.md
 		..\docs\projects\tax\vat\tax-hub-vat-surface-sql.md = ..\docs\projects\tax\vat\tax-hub-vat-surface-sql.md
 		..\docs\projects\tax\vat\tax-hub-workplan-6.md = ..\docs\projects\tax\vat\tax-hub-workplan-6.md
