@@ -18,6 +18,16 @@ public sealed class TenantHostingOptions
     public string DefaultConnectionStringName { get; set; } = "TCNodeContext";
     public string DefaultBusinessTimeZoneId { get; set; } = "Europe/London";
     public List<TenantRegistration> Tenants { get; set; } = [];
+    public List<SandboxRegistrationWindow> SandboxRegistrationWindows { get; set; } = [];
+}
+
+public sealed class SandboxRegistrationWindow
+{
+    public string DatabaseName { get; set; } = "";
+    public Guid TenantReference { get; set; }
+    public string ClientIp { get; set; } = "";
+    public string Email { get; set; } = "";
+    public DateTimeOffset ExpiresAtUtc { get; set; }
 }
 
 public enum TenantDirectorySource
@@ -57,6 +67,7 @@ public sealed class TenantDescriptor(
     public string BusinessTimeZoneId { get; } = businessTimeZoneId;
     public TimeZoneInfo BusinessTimeZone { get; } = businessTimeZone;
     public bool VatSubmissionEnabled { get; } = vatSubmissionEnabled;
+    public SandboxRegistrationWindow? RegistrationWindow { get; init; }
 
     public override string ToString() => TenantId.ToString("D");
 }

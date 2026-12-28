@@ -167,6 +167,7 @@ internal static class CatalogueRetryPolicy
 public sealed class CatalogueTenantDirectory : ITenantDirectory
 {
     private readonly IReadOnlyDictionary<string, TenantDescriptor> _byHost;
+    private readonly Dictionary<string, TenantDescriptor> _registrationHosts = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<TenantDescriptor> _tenants;
 
     public CatalogueTenantDirectory(ICatalogueTenantSource source,
@@ -207,13 +208,39 @@ public sealed class CatalogueTenantDirectory : ITenantDirectory
         _byHost = descriptors.ToDictionary(item => item.CanonicalHost,
             StringComparer.OrdinalIgnoreCase);
         _tenants = Array.AsReadOnly(descriptors);
+        if (settings.CatalogueEnvironmentName == "integration"
+            && configuration["WEBSITE_SITE_NAME"] == "tc-int-ewgodpsc3r6m4-web")
+        {
+            foreach (var window in settings.SandboxRegistrationWindows)
+            {
+                var host = window.DatabaseName switch
+                {
+                    "tc-business11" => "business11.tradecontrol.co.uk",
+                    "tc-business12" => "business12.tradecontrol.co.uk",
+                    _ => throw new InvalidOperationException("Sandbox registration is restricted to B11 and B12.")
+                };
+                if (window.TenantReference == Guid.Empty || !System.Net.IPAddress.TryParse(window.ClientIp, out _)
+                    || string.IsNullOrWhiteSpace(window.Email) || window.ExpiresAtUtc > DateTimeOffset.UtcNow.AddHours(4))
+                    throw new InvalidOperationException("Invalid sandbox registration window.");
+                var connection = BuildTenantConnectionString(template,
+                    "tc-int-ewgodpsc3r6m4-uksouth-sql.database.windows.net", window.DatabaseName);
+                _registrationHosts.Add(host, new TenantDescriptor(window.TenantReference, host,
+                    $"registration:{window.DatabaseName}", connection, "Europe/London",
+                    TimeZoneInfo.FindSystemTimeZoneById("Europe/London"), vatSubmissionEnabled: false)
+                    { RegistrationWindow = window });
+            }
+        }
     }
 
     public TenantDescriptor? ResolveHost(string host)
     {
         if (string.IsNullOrWhiteSpace(host))
             return null;
-        try { return _byHost.GetValueOrDefault(CanonicalHost(host)); }
+        try
+        {
+            var canonicalHost = CanonicalHost(host);
+            return _byHost.GetValueOrDefault(canonicalHost) ?? _registrationHosts.GetValueOrDefault(canonicalHost);
+        }
         catch (InvalidOperationException) { return null; }
     }
 

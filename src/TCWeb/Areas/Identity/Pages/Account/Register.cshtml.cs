@@ -19,12 +19,14 @@ using TradeControl.Web.Areas.Identity.Data;
 using TradeControl.Web.Authorization;
 using TradeControl.Web.Data;
 using TradeControl.Web.Mail;
+using TradeControl.Web.Tenancy;
 
 namespace TradeControl.Web.Areas.Identity.Pages.Account
 {
     [AllowAnonymous]
     public class RegisterModel : PageModel
     {
+        private static readonly System.Threading.SemaphoreSlim SandboxRegistrationLock = new(1);
         private readonly SignInManager<TradeControlWebUser> _signInManager;
         private readonly UserManager<TradeControlWebUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
@@ -90,6 +92,18 @@ namespace TradeControl.Web.Areas.Identity.Pages.Account
 
         public async Task<IActionResult> OnPostAsync(string returnUrl = null)
         {
+            var tenant = HttpContext.RequestServices.GetService(typeof(ITenantContext)) as ITenantContext;
+            var window = tenant?.RequiredTenant.RegistrationWindow;
+            if (window is null)
+                return await RegisterAsync(returnUrl, null);
+
+            await SandboxRegistrationLock.WaitAsync(HttpContext.RequestAborted);
+            try { return await RegisterAsync(returnUrl, window); }
+            finally { SandboxRegistrationLock.Release(); }
+        }
+
+        private async Task<IActionResult> RegisterAsync(string returnUrl, SandboxRegistrationWindow? window)
+        {
             try
             {
                 returnUrl ??= Url.Content("~/");
@@ -103,10 +117,14 @@ namespace TradeControl.Web.Areas.Identity.Pages.Account
                 var nodeSettings = new NodeSettings(_nodeContext);
                 var isBootstrap = nodeSettings.IsFirstUse;
 
+                if (window is not null && (!isBootstrap || window.ExpiresAtUtc <= DateTimeOffset.UtcNow
+                    || !string.Equals(email, window.Email, StringComparison.OrdinalIgnoreCase)))
+                    return NotFound();
+
                 if (isBootstrap)
                 {
                     var bootstrapAdministratorEmail =
-                        _configuration["Hosting:BootstrapAdministratorEmail"]?.Trim();
+                        window?.Email ?? _configuration["Hosting:BootstrapAdministratorEmail"]?.Trim();
 
                     if (!string.IsNullOrWhiteSpace(bootstrapAdministratorEmail)
                         && !string.Equals(email, bootstrapAdministratorEmail,
@@ -183,12 +201,21 @@ namespace TradeControl.Web.Areas.Identity.Pages.Account
                 if (isBootstrap)
                 {
                     var code0 = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-                    await _userManager.ConfirmEmailAsync(user, code0);
+                    var confirmation = await _userManager.ConfirmEmailAsync(user, code0);
+                    if (window is not null && !confirmation.Succeeded)
+                        return StatusCode(503);
 
                     // The business profile does not exist yet during pristine bootstrap.
                     // The first registered Identity user is therefore the bootstrap administrator.
                     if (!await _userManager.IsInRoleAsync(user, Constants.AdministratorsRole))
-                        await _userManager.AddToRoleAsync(user, Constants.AdministratorsRole);
+                    {
+                        var admin = await _userManager.AddToRoleAsync(user, Constants.AdministratorsRole);
+                        if (window is not null && !admin.Succeeded)
+                            return StatusCode(503);
+                    }
+
+                    if (window is not null)
+                        return Content("Registration complete. The sandbox tenant is awaiting activation.");
 
                     await _signInManager.SignInAsync(user, isPersistent: false);
                     return LocalRedirect(returnUrl);

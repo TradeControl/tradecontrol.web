@@ -194,6 +194,43 @@ internal static class TenantIsolationTests
         Assert(unsupportedSchemaRejected,
             "An active catalogue tenant with an unsupported database schema was accepted.");
 
+        catalogueConfiguration["WEBSITE_SITE_NAME"] = "tc-int-ewgodpsc3r6m4-web";
+        var window = new SandboxRegistrationWindow
+        {
+            DatabaseName = "tc-business11", TenantReference = Guid.NewGuid(),
+            ClientIp = "192.0.2.10", Email = "sandbox@example.test",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1)
+        };
+        catalogueOptions.Value.CatalogueEnvironmentName = "integration";
+        catalogueOptions.Value.SandboxRegistrationWindows = [window];
+        var commissioningDirectory = new CatalogueTenantDirectory(new StubCatalogueTenantSource(
+        [
+            new CatalogueTenantRecord(catalogueTenant, "catalogue.example.test",
+                "sql.example.test", "tenant-database", Guid.NewGuid(), "Europe/London", true, "4.1.23")
+        ]), catalogueOptions, catalogueConfiguration);
+        Assert(commissioningDirectory.ListEnabled().Count == 1
+            && commissioningDirectory.ResolveHost("business11.tradecontrol.co.uk") is { VatSubmissionEnabled: false },
+            "The registration route affected active tenant enumeration or enabled VAT.");
+        foreach (var (ip, path, expected) in new[]
+        {
+            ("192.0.2.10", "/", 302),
+            ("192.0.2.10:51234", "/Identity/Account/Register", 200),
+            ("192.0.2.11", "/Identity/Account/Register", 404),
+            ("192.0.2.10", "/css/base.css", 200),
+            ("192.0.2.11", "/css/base.css", 404),
+            ("192.0.2.10", "/css/unlisted.css", 404),
+            ("192.0.2.10", "/Tax/Hub", 404)
+        })
+        {
+            var request = new DefaultHttpContext();
+            request.Request.Host = new HostString("business11.tradecontrol.co.uk");
+            request.Request.Path = path;
+            request.Request.Method = "GET";
+            request.Request.Headers["Client-IP"] = ip;
+            await middleware.InvokeAsync(request, commissioningDirectory, new TenantContext());
+            Assert(request.Response.StatusCode == expected, "Sandbox registration route returned the wrong status.");
+        }
+
         var attempts = 0;
         var delays = new List<TimeSpan>();
         var retriedResult = CatalogueRetryPolicy.Execute(() =>
