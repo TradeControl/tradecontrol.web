@@ -1,0 +1,131 @@
+@namespace TradeControl.Web.Tenancy
+@using Microsoft.AspNetCore.Components
+
+@if (Model.BusinessDetails is { } details)
+{
+    <form id="business-form" method="post" action="@SignupLandingPage.ApplicationPath">
+        <input type="hidden" name="@Model.FormTokenName" value="@Model.FormToken">
+        <fieldset>
+            <legend>Business</legend>
+            <label for="business-name">Company or trading name <span>(required)</span></label>
+            <input id="business-name" name="businessName" value="@details.BusinessName" maxlength="255" required autocomplete="organization">
+
+            <div class="form-row">
+                <div>
+                    @if (Model.Jurisdictions is { Count: 1 } singleJurisdiction)
+                    {
+                        <label for="jurisdiction-name">Operating jurisdiction</label>
+                        <input id="jurisdiction-name" value="@singleJurisdiction[0].Name" readonly>
+                        <input type="hidden" name="jurisdictionCode" value="@singleJurisdiction[0].Code">
+                    }
+                    else
+                    {
+                        <label for="jurisdiction">Operating jurisdiction <span>(required)</span></label>
+                        <select id="jurisdiction" name="jurisdictionCode" required>
+                            <option value="">Select jurisdiction</option>
+                            @foreach (var option in Model.Jurisdictions ?? [])
+                            {
+                                <option value="@option.Code" selected="@(option.Code == Model.SelectedJurisdiction)">@option.Name</option>
+                            }
+                        </select>
+                    }
+                </div>
+                <div>
+                    <label for="business-type">Business type <span>(required)</span></label>
+                    <select id="business-type" name="businessType" required>
+                        <option value="">Select business type</option>
+                        <option value="@ApplicantSignupSelection.SoleTrader" selected="@(Model.SelectedBusinessType == ApplicantSignupSelection.SoleTrader)">Sole trader</option>
+                        <option value="@ApplicantSignupSelection.Company" selected="@(Model.SelectedBusinessType == ApplicantSignupSelection.Company)">Registered company</option>
+                    </select>
+                </div>
+            </div>
+
+            <label for="business-address">Business address <span>(required)</span></label>
+            <textarea id="business-address" name="businessAddress" maxlength="500" rows="3" required
+                      autocomplete="section-business street-address">@details.BusinessAddress</textarea>
+            <label for="postcode">Business postcode <span>(required)</span></label>
+            <input id="postcode" name="postcode" value="@Model.Postcode" maxlength="12" required
+                   autocomplete="section-business postal-code" spellcheck="false">
+
+            <div class="form-row">
+                <div>
+                    <label for="company-number">Company number</label>
+                    <input id="company-number" name="companyNumber" value="@details.CompanyNumber" maxlength="20">
+                </div>
+                <div>
+                    <label for="registry">Registry jurisdiction</label>
+                    <select id="registry" name="registryJurisdictionCode">
+                        <option value="">Select if registered</option>
+                        @foreach (var option in Model.Jurisdictions ?? [])
+                        {
+                            <option value="@option.Code" selected="@(option.Code == details.RegistryJurisdictionCode)">@option.Name</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label for="vat-number">VAT number</label>
+                    <input id="vat-number" name="vatNumber" value="@details.VatNumber" maxlength="50">
+                </div>
+                <div>
+                    <label for="employees">Number of employees</label>
+                    <input id="employees" name="numberOfEmployees" type="number" min="0" max="2147483647" value="@details.NumberOfEmployees">
+                </div>
+                <div>
+                    <label for="main-phone">Main business phone</label>
+                    <input id="main-phone" name="mainPhoneNumber" type="tel" value="@details.MainPhoneNumber" maxlength="50" autocomplete="section-business work tel">
+                </div>
+                <div>
+                    <label for="main-email">Main business email</label>
+                    <input id="main-email" name="mainEmailAddress" type="email" value="@details.MainEmailAddress" maxlength="255" autocomplete="section-business work email">
+                </div>
+            </div>
+            <label for="website">Website</label>
+            <input id="website" name="webSite" type="url" value="@details.WebSite" maxlength="255" autocomplete="url">
+            <label for="business-description">Business description</label>
+            <textarea id="business-description" name="businessDescription" maxlength="500" rows="3">@details.BusinessDescription</textarea>
+        </fieldset>
+
+        <fieldset>
+            <legend>Named contact</legend>
+            <label for="contact-name">Full name <span>(required)</span></label>
+            <input id="contact-name" name="contactName" value="@details.ContactName" maxlength="100" required autocomplete="section-contact name">
+            <div class="form-row">
+                <div>
+                    <label for="name-title">Title</label>
+                    <input id="name-title" name="nameTitle" value="@details.NameTitle" maxlength="25" autocomplete="section-contact honorific-prefix">
+                </div>
+                <div>
+                    <label for="nick-name">Preferred name</label>
+                    <input id="nick-name" name="nickName" value="@details.NickName" maxlength="100" autocomplete="section-contact nickname">
+                </div>
+                <div>
+                    <label for="job-title">Job title</label>
+                    <input id="job-title" name="jobTitle" value="@details.JobTitle" maxlength="100" autocomplete="organization-title">
+                </div>
+                <div>
+                    <label for="department">Department</label>
+                    <input id="department" name="department" value="@details.Department" maxlength="50">
+                </div>
+                <div>
+                    <label for="contact-phone">Work phone <span>(required)</span></label>
+                    <input id="contact-phone" name="phoneNumber" type="tel" value="@details.PhoneNumber"
+                           maxlength="50" required autocomplete="section-contact work tel">
+                </div>
+                <div>
+                    <label for="contact-mobile">Work mobile</label>
+                    <input id="contact-mobile" name="mobileNumber" type="tel" value="@details.MobileNumber"
+                           maxlength="50" autocomplete="section-contact mobile tel">
+                </div>
+            </div>
+            <label for="contact-email">Work email <span>(required)</span></label>
+            <input id="contact-email" name="emailAddress" type="email" value="@details.EmailAddress"
+                   maxlength="255" required autocomplete="section-contact work email">
+        </fieldset>
+        <button type="submit">Submit application</button>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public SignupLandingModel Model { get; set; } = default!;
+}

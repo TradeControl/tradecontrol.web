@@ -1,0 +1,63 @@
+@namespace TradeControl.Web.Tenancy
+@using Microsoft.AspNetCore.Components
+<!doctype html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Use your Trade Control invitation to start or check your application for a hosted workspace.">
+    <title>Hosting pilot | Trade Control</title>
+    <link rel="icon" href="/join-icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/join.css">
+</head>
+<body>
+    <header class="site-header">
+        <a class="skip-link" href="#main">Skip to content</a>
+        <div class="shell">
+            <a class="brand" href="https://tradecontrol.github.io/" aria-label="Trade Control home">
+                <img src="/join-icon.svg" width="38" height="38" alt="">
+                <span>Trade <strong>Control</strong></span>
+            </a>
+        </div>
+    </header>
+    <main id="main" class="shell layout">
+        <div class="intro">
+            <h1>Hosting pilot</h1>
+            <p>Apply for a hosted workspace for your business system and check your application as it progresses.</p>
+            <p class="invitation-note">Onboarding trials are by invitation.</p>
+        </div>
+        <section class="card" aria-labelledby="panel-title">
+            <h2 id="panel-title">@Model.Title</h2>
+            <p id="status" role="status" data-error="@(Model.HasError ? "true" : "false")">@Model.Message</p>
+            @if (Model.BusinessDetails is not null)
+            {
+                <SignupBusinessForm Model="@Model" />
+            }
+            else if (Model.FormToken is not null)
+            {
+                <form id="invite-form" method="post" action="/">
+                    <input type="hidden" name="@Model.FormTokenName" value="@Model.FormToken">
+                    <label for="invite-code">Invitation code</label>
+                    <input id="invite-code" name="invitation" type="password" required maxlength="2041"
+                        autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="invite-help">
+                    <button type="submit">Continue with invitation</button>
+                    <p class="help" id="invite-help">If your invitation has expired, ask the person who invited you for a replacement.</p>
+                </form>
+            }
+            else if (Model.Stage is not null)
+            {
+                <div id="progress">
+                    <p class="stage">@Model.Stage</p>
+                    <p>@Model.StageDetail</p>
+                    <a class="secondary" href="/">Check progress</a>
+                </div>
+            }
+        </section>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter, EditorRequired]
+    public SignupLandingModel Model { get; set; } = default!;
+}

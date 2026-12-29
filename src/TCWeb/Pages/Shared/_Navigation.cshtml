@@ -1,5 +1,6 @@
 @inject Wangkanai.Detection.Services.IDetectionService Detection
 @using Wangkanai.Detection.Models
+@using TradeControl.Web.Tenancy
 
 @{
     var companyIcon = User?.Identity?.IsAuthenticated == true
@@ -64,6 +65,12 @@
                                         <a class="dropdown-item" asp-area="" asp-page="/Admin/Manager/Index">Admin Manager</a>
                                     </li>
                                 }
+                            }
+                            @if (InvitationOperatorPage.CanOpen(Context))
+                            {
+                                <li>
+                                    <a class="dropdown-item" href="@Url.Content("~" + InvitationOperatorPage.Path)">Tenant Management</a>
+                                </li>
                             }
                             <li>
                                 <a class="dropdown-item" asp-area="" asp-page="/Cash/CategoryTree/Index">Cash Category Tree</a>

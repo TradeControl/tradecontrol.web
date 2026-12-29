@@ -1,0 +1,68 @@
+@namespace TradeControl.Web.Tenancy
+@using Microsoft.AspNetCore.Components
+@using System.Collections.Generic
+<!doctype html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tenant commissioning | Trade Control</title>
+    <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css" />
+</head>
+<body>
+    <main class="container py-4">
+        <h1>Tenant commissioning</h1>
+        @if (Operations.Count > 0)
+        {
+            var project = Operations[0];
+            <h2>Project @project.ProjectCode</h2>
+            <dl>
+                <dt>Subject</dt>
+                <dd>@project.SubjectCode</dd>
+                <dt>Project status</dt>
+                <dd>@project.ProjectStatus</dd>
+            </dl>
+            <div class="table-responsive">
+                <table class="table">
+                    <caption class="visually-hidden">Saved commissioning operations</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Step</th>
+                            <th scope="col">Operation</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var operation in Operations)
+                        {
+                            <tr>
+                                <th scope="row">@operation.OperationNumber</th>
+                                <td>@operation.Operation</td>
+                                <td>@operation.OperationStatus</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Message is not null)
+        {
+            <p role="alert">@Message</p>
+        }
+        <form method="get" action="@CommissioningProjectPage.Path" class="mt-3">
+            <label for="projectCode" class="form-label">Project code</label>
+            <input id="projectCode" name="projectCode" type="text" maxlength="20" required
+                   class="form-control w-auto mb-2" />
+            <button class="btn btn-primary" type="submit">Open Project</button>
+        </form>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<ProviderCommissioningOperation> Operations { get; set; } = [];
+
+    [Parameter]
+    public string? Message { get; set; }
+}

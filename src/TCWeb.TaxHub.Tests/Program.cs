@@ -35,6 +35,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Azure.Core;
 
+if (await ApplicantRestartProof.TryRunChildAsync(args))
+    return;
+
 var assertions = 0;
 void Assert(bool condition, string message)
 {
@@ -829,6 +832,8 @@ Assert(unlockedPublishedCapabilities.CanEditTree
     && unlockedPublishedCapabilities.CanValidate,
     "An unlocked active Published Category Tree is not editable.");
 assertions += await TenantIsolationTests.RunAsync();
+assertions += await PlatformHostPipelineTests.RunAsync();
+assertions += await SqlApplicantInvitationStoreTests.RunAsync(args);
 assertions += BusinessClockTests.Run();
 assertions += TenantFileProviderTests.Run();
 assertions += await FileUploadValidationTests.RunAsync();

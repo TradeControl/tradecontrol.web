@@ -7,6 +7,7 @@ public sealed class TenantHostingOptions
 {
     public const string SectionName = "Tenancy";
     public bool SharedHostEnabled { get; set; }
+    public string? PlatformSignupHost { get; set; }
     public bool SeedOnStartup { get; set; } = true;
     public TenantDirectorySource DirectorySource { get; set; } = TenantDirectorySource.Configuration;
     public string CatalogueConnectionStringName { get; set; } = "TenantCatalogue";

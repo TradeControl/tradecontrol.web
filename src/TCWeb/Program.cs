@@ -19,6 +19,13 @@ namespace TradeControl.Web
     {
         public static void Main(string[] args)
         {
+            if (args.Contains("--signup-only", StringComparer.Ordinal))
+            {
+                using var signupHost = CreateSignupHostBuilder(args.Where(arg => arg != "--signup-only").ToArray()).Build();
+                signupHost.Run();
+                return;
+            }
+
             var host = CreateHostBuilder(args).Build();
 
             var tenantOptions = host.Services.GetRequiredService<IOptions<TenantHostingOptions>>().Value;
@@ -55,6 +62,21 @@ namespace TradeControl.Web
                 {
                     webBuilder.ConfigureKestrel(options => options.AddServerHeader = false);
                     webBuilder.UseStartup<Startup>();
+                });
+
+        internal static IHostBuilder CreateSignupHostBuilder(string[] args) =>
+            Host.CreateDefaultBuilder(args)
+                .ConfigureAppConfiguration((_, configuration) =>
+                {
+                    configuration.Sources.Clear();
+                    configuration.AddEnvironmentVariables("TC_SIGNUP_");
+                    configuration.AddCommandLine(args);
+                })
+                .ConfigureWebHostDefaults(webBuilder =>
+                {
+                    webBuilder.UseSetting(WebHostDefaults.PreventHostingStartupKey, "true");
+                    webBuilder.ConfigureKestrel(options => options.AddServerHeader = false);
+                    webBuilder.UseStartup<SignupOnlyStartup>();
                 });
     }
 }

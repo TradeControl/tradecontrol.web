@@ -29,6 +29,8 @@
 
     <ItemGroup>
         <EmbeddedResource Include="AppServices\TaxHub\Vat\Declarations\hmrc-vat-business-2026-09-30.txt" />
+        <EmbeddedResource Include="Tenancy\Join\join.css" LogicalName="TradeControl.Web.Join.join.css" />
+        <EmbeddedResource Include="wwwroot\content\images\icon.svg" LogicalName="TradeControl.Web.Join.icon.svg" />
         <Content Remove="wwwroot\content\templates\invoice_expense_standard.html" />
         <Content Remove="wwwroot\content\templates\support_request.html" />
     </ItemGroup>

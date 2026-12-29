@@ -121,6 +121,19 @@ namespace TradeControl.Web
             services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<CompaniesHouseProductHostOptions>,
                 CompaniesHouseProductDevelopmentDefaults>();
             services.AddAppServices(Configuration);
+            InvitationOperatorAccess.Add(services, Configuration);
+            InvitationOperatorCommands.AddStore(services, Configuration);
+            if (Configuration["Tenancy:PlatformSignupHost"] is not null)
+            {
+                PlatformApplicantSession.AddAuthentication(services);
+                if (Configuration.GetConnectionString("CommercialControlPlane") is { } commercialConnection)
+                    SqlApplicantInvitationStore.Add(services, Configuration, commercialConnection);
+                if (Configuration.GetSection(SignupInvitationKeyRing.SectionName).Exists())
+                {
+                    var invitationKeys = SignupKeySettings.Required(Configuration, SignupInvitationKeyRing.SectionName);
+                    services.AddSingleton(_ => new SignupInvitationKeyRing(invitationKeys, readOnly: false));
+                }
+            }
             services.AddHealthChecks()
                 .AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "live" })
                 .AddCheck<TaxHubReadinessHealthCheck>("trade-control-node", tags: new[] { "ready" });
@@ -170,6 +183,7 @@ namespace TradeControl.Web
 
             app.UseDetection();
 
+            app.UsePlatformSignupHost();
             app.UseMiddleware<TenantResolutionMiddleware>();
 
             app.Use(async (context, next) =>
@@ -195,6 +209,7 @@ namespace TradeControl.Web
 
             app.UseEndpoints(endpoints =>
             {
+                InvitationOperatorAccess.Map(endpoints);
                 endpoints.MapControllerRoute(
                     name: "default",
                     pattern: "{controller=Home}/{action=Index}/{id?}");
