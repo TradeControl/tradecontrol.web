@@ -133,6 +133,11 @@ internal static class SqlApplicantInvitationStoreTests
                 WHEN HAS_PERMS_BY_NAME('Commercial.RedeemInvitation', 'OBJECT', 'EXECUTE') = 1
                  AND HAS_PERMS_BY_NAME('Commercial.IsApplicantSessionActive', 'OBJECT', 'EXECUTE') = 1
                  AND HAS_PERMS_BY_NAME('Commercial.GetApplicantOnboarding', 'OBJECT', 'EXECUTE') = 1
+                 AND HAS_PERMS_BY_NAME('Commercial.ConfirmApplicantEmailVerification', 'OBJECT', 'EXECUTE') = 1
+                 AND HAS_PERMS_BY_NAME('Commercial.ListInvitations', 'OBJECT', 'EXECUTE') = 0
+                 AND HAS_PERMS_BY_NAME('Commercial.ArchiveInvitation', 'OBJECT', 'EXECUTE') = 0
+                 AND ISNULL(HAS_PERMS_BY_NAME('Commercial.IssueApplicantEmailVerification', 'OBJECT', 'EXECUTE'), 0) = 0
+                 AND ISNULL(HAS_PERMS_BY_NAME('Commercial.ApplicantEmailVerification', 'OBJECT', 'SELECT'), 0) = 0
                  AND ISNULL(HAS_PERMS_BY_NAME('Commercial.IssueInvitation', 'OBJECT', 'EXECUTE'), 0) = 0
                  AND ISNULL(HAS_PERMS_BY_NAME('Commercial.RecordInvitationDelivery', 'OBJECT', 'EXECUTE'), 0) = 0
                  AND ISNULL(HAS_PERMS_BY_NAME('Commercial.AdvanceApplicantOnboarding', 'OBJECT', 'EXECUTE'), 0) = 0
@@ -157,6 +162,98 @@ internal static class SqlApplicantInvitationStoreTests
         await ApplicantRestartProof.RunAsync(name, instance, handoff);
         assertions++;
 
+        applicant = Guid.NewGuid();
+        var verifyInvitation = Guid.NewGuid();
+        const string invitationRecipient = "trader@example.test";
+        var issued = await operatorStore.IssueAsync(new(verifyInvitation, applicant, contact, 5, null, null, invitationRecipient), operatorId, default);
+        async Task<HostingInvitationSummary> VerificationRowAsync() =>
+            (await operatorStore.ListInvitationsAsync(0, archived: false, default)).Single(row => row.InvitationId == verifyInvitation);
+        Assert(await VerificationRowAsync() is { Status: "Pending delivery", RecipientEmail: invitationRecipient, CanArchive: true } pending
+            && pending.ExpiresAtUtc == issued.ExpiresAtUtc && pending.RedeemedAtUtc is null,
+            "The operator list did not show the recipient and pending delivery status.");
+        await DeliverAsync(verifyInvitation, Guid.NewGuid());
+        Assert((await VerificationRowAsync()).Status == "Invited", "The operator list did not reflect recorded delivery.");
+        Assert(await runtime.RedeemAsync(verifyInvitation, default, requireBusinessDetails: true) == applicant,
+            "Could not establish the verification applicant session.");
+        var emailVerification = new SqlApplicantEmailVerificationStore(new CommercialInvitationDatabase(connectionString, "local", instance));
+        var firstDigest = ApplicantEmailVerification.Digest(new string('a', 43));
+        var secondDigest = ApplicantEmailVerification.Digest(new string('b', 43));
+        Assert(await emailVerification.IssueAsync(applicant, operatorId, firstDigest, default) is null,
+            "Email verification was issued before the applicant supplied an address.");
+        var details = new SignupBusinessDetails("Synthetic business", "10 Test Road", "Named contact", "01234567890", "contact@example.test")
+            { MainEmailAddress = "office@example.test" };
+        var termsVersion = PlatformHostPipelineTests.TestTerms.VersionReference;
+        Assert(!await runtime.SubmitBusinessDetailsAsync(applicant, verifyInvitation, selection, details, Guid.Empty, default),
+            "The commercial database accepted a new application without a terms version.");
+        Assert(await runtime.SubmitBusinessDetailsAsync(applicant, verifyInvitation, selection, details, termsVersion, default),
+            "Verification test could not save the named applicant.");
+        Assert(await runtime.SubmitBusinessDetailsAsync(applicant, verifyInvitation, selection, details, termsVersion, default)
+            && !await runtime.SubmitBusinessDetailsAsync(applicant, verifyInvitation, selection, details, Guid.NewGuid(), default),
+            "A retry did not preserve the terms accepted with the original application.");
+        using var acceptance = operatorConnection.CreateCommand();
+        acceptance.Parameters.Add(Reference("@applicant", applicant));
+        acceptance.Parameters.Add(Reference("@terms", termsVersion));
+        acceptance.CommandText = "SELECT COUNT(*) FROM Commercial.ApplicantBusinessDetails "
+            + "WHERE ApplicantId=@applicant AND TermsVersionReference=@terms AND TermsAcceptedAtUtc IS NOT NULL;";
+        Assert(await acceptance.ExecuteScalarAsync() is 1, "The submitted application did not retain the terms version and acceptance time.");
+        var awaiting = await VerificationRowAsync();
+        Assert(awaiting.Status == "Awaiting verification" && awaiting.ContactEmail == details.EmailAddress,
+            "The operator list did not distinguish the invitation recipient from the unverified contact.");
+        var delivery = await emailVerification.IssueAsync(applicant, operatorId, firstDigest, default);
+        Assert(delivery?.EmailAddress == details.EmailAddress && delivery.ContactName == details.ContactName
+            && (await runtime.ReadAsync(applicant, verifyInvitation, default))?.Stage == nameof(ApplicantOnboardingStage.Applied),
+            "Issuing verification advanced the application or selected the general business address.");
+        Assert(await emailVerification.IssueAsync(applicant, operatorId, secondDigest, default) is null
+            && await emailVerification.ConfirmAsync(secondDigest, default) is null, "A rapid resend or an unknown token was accepted.");
+
+        using var editVerification = operatorConnection.CreateCommand();
+        editVerification.Parameters.Add(Reference("@applicant", applicant));
+        editVerification.CommandText = """
+            UPDATE Commercial.ApplicantEmailVerification SET IssuedAtUtc = DATEADD(hour,-2,SYSUTCDATETIME()),
+                ExpiresAtUtc = DATEADD(hour,-1,SYSUTCDATETIME()) WHERE ApplicantId = @applicant;
+            """;
+        await editVerification.ExecuteNonQueryAsync();
+        Assert(await emailVerification.ConfirmAsync(firstDigest, default) is null
+            && await emailVerification.IssueAsync(applicant, operatorId, secondDigest, default) is not null,
+            "An expired link was accepted or prevented issuing a replacement.");
+
+        editVerification.CommandText = """
+            UPDATE Commercial.ApplicantEmailVerification SET ExpiresAtUtc = DATEADD(minute,30,SYSUTCDATETIME())
+            WHERE ApplicantId = @applicant AND SupersededAtUtc IS NOT NULL;
+            UPDATE Commercial.ApplicantBusinessDetails SET EmailAddress = N'changed@example.test' WHERE ApplicantId = @applicant;
+            """;
+        await editVerification.ExecuteNonQueryAsync();
+        Assert(await emailVerification.ConfirmAsync(firstDigest, default) is null
+            && await emailVerification.ConfirmAsync(secondDigest, default) is null,
+            "A superseded link or one issued for a different email address was accepted.");
+        editVerification.CommandText = "UPDATE Commercial.ApplicantBusinessDetails SET EmailAddress = N'contact@example.test' WHERE ApplicantId = @applicant;";
+        await editVerification.ExecuteNonQueryAsync();
+        var confirms = await Task.WhenAll(emailVerification.ConfirmAsync(secondDigest, default),
+            emailVerification.ConfirmAsync(secondDigest, default));
+        Assert(confirms.All(result => result == (applicant, verifyInvitation))
+            && (await runtime.ReadAsync(applicant, verifyInvitation, default))?.Stage == nameof(ApplicantOnboardingStage.EmailVerified)
+            && await emailVerification.IssueAsync(applicant, operatorId, firstDigest, default) is null,
+            "Concurrent confirmation did not produce one durable verification stage or allowed another email afterward.");
+        Assert((await VerificationRowAsync()).Status == "Verified", "The operator list did not reflect email confirmation.");
+        editVerification.CommandText = """
+            SELECT COUNT(*) FROM Commercial.ApplicantOnboardingTransition t
+            JOIN Commercial.ApplicantEmailVerification v ON v.VerificationId = t.EvidenceReference
+            WHERE t.ApplicantId = @applicant AND t.RecordedBy = @applicant AND t.Stage = 10 AND v.ConfirmedAtUtc IS NOT NULL;
+            """;
+        Assert(await editVerification.ExecuteScalarAsync() is 1, "Verification was not recorded once with the applicant and evidence reference.");
+
+        await operatorStore.ArchiveInvitationAsync(verifyInvitation, operatorId, default);
+        await operatorStore.ArchiveInvitationAsync(verifyInvitation, Guid.NewGuid(), default);
+        var archived = (await operatorStore.ListInvitationsAsync(0, archived: true, default)).Single(row => row.InvitationId == verifyInvitation);
+        Assert(archived is { Status: "Archived", CanArchive: false, ContactEmail: "contact@example.test", RedeemedAtUtc: not null }
+            && !(await operatorStore.ListInvitationsAsync(0, archived: false, default)).Any(row => row.InvitationId == verifyInvitation)
+            && !await runtime.IsSessionActiveAsync(applicant, verifyInvitation, default)
+            && await emailVerification.ConfirmAsync(secondDigest, default) is null,
+            "Archiving did not retain history, remove the invitation from the active queue, or close applicant access.");
+        editVerification.CommandText = "SELECT ArchivedBy FROM Commercial.ApplicantInvitation WHERE ApplicantId = @applicant;";
+        Assert(await editVerification.ExecuteScalarAsync() is Guid archivedBy && archivedBy == operatorId,
+            "Repeating the archive action replaced the original operator evidence.");
+
         await ExecuteTextAsync(operatorConnection, "UPDATE Commercial.SignupJurisdiction SET IsEnabled = 0 WHERE JurisdictionCode = N'IE';");
         var workflow = await PlatformHostPipelineTests.VerifyOperatorWorkflowAsync(runtime, operatorStore);
         using var audit = operatorConnection.CreateCommand();
@@ -168,7 +265,10 @@ internal static class SqlApplicantInvitationStoreTests
                 (SELECT COUNT(*) FROM Commercial.ProviderCustomerBinding AS c WHERE c.ProviderTenantId = binding.ProviderTenantId),
                 (SELECT COUNT(*) FROM Commercial.ProviderAgreementBinding AS p WHERE p.ProviderTenantId = binding.ProviderTenantId),
                 details.BusinessName, details.BusinessAddress, details.CompanyNumber, details.ContactName,
-                details.JobTitle, details.EmailAddress, details.WebSite
+                details.JobTitle, details.EmailAddress, details.WebSite,
+                (SELECT COUNT(*) FROM Commercial.ApplicantOnboardingTransition AS t WHERE t.ApplicantId = a.ApplicantId
+                    AND t.Stage = 30 AND t.RecordedBy = a.ApplicantId AND t.EvidenceReference = a.ApplicantId
+                    AND t.TermsVersionReference = details.TermsVersionReference AND t.RecordedAtUtc = details.TermsAcceptedAtUtc)
             FROM Commercial.ApplicantInvitation AS i
             JOIN Commercial.Applicant AS a ON a.ApplicantId = i.ApplicantId
             JOIN Commercial.ApplicantProviderBinding AS binding ON binding.ApplicantId = a.ApplicantId
@@ -181,7 +281,7 @@ internal static class SqlApplicantInvitationStoreTests
         await using var evidence = await audit.ExecuteReaderAsync(CommandBehavior.SingleRow);
         Assert(await evidence.ReadAsync() && evidence.GetGuid(0) == workflow.Operator
             && evidence.GetGuid(1) == workflow.Operator && evidence.GetGuid(2) == workflow.Operator
-            && evidence.GetInt32(3) == 4,
+            && evidence.GetInt32(3) == 3 && evidence.GetInt32(14) == 1,
             "The operator workflow did not retain the authenticated operator on the durable records.");
         Assert(evidence.GetInt32(4) == 2 && evidence.GetInt32(5) == 1 && evidence.GetInt32(6) == 1,
             "The provider handoff duplicated the customer or agreement, or lost applicant binding evidence.");

@@ -38,6 +38,10 @@ namespace TradeControl.Web.Pages
         [Display(Name = "Node Version")]
         public string SqlNodeVersion { get; set; }
 
+        public bool ShowDatabaseDetails => User.IsInRole(Constants.AdministratorsRole);
+        public string? DatabaseName { get; private set; }
+        public string? DatabaseVersion { get; private set; }
+
         public bool IsDatabaseMaintenanceActive { get; set; }
 
         public string DatabaseMaintenanceMessage { get; set; }
@@ -104,6 +108,14 @@ namespace TradeControl.Web.Pages
                         CurrentPeriod = $"{periods.ActiveYearDesc}-{periods.ActiveMonthName}";
                         SqlNodeVersion = Configuration.GetSection("Settings")["SqlNodeVersion"];
                         WebVersion = Configuration.GetSection("Settings")["WebVersion"];
+
+                        if (ShowDatabaseDetails)
+                        {
+                            DatabaseName = NodeContext.Database.GetDbConnection().Database;
+                            DatabaseVersion = await NodeContext.App_Version
+                                .Select(version => version.VersionString)
+                                .SingleOrDefaultAsync();
+                        }
                     }
                     return Page();
                 }

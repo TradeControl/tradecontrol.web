@@ -246,9 +246,8 @@
         var settings = new NodeSettings(NodeContext);
         _hasEmailDelivery = settings.HasMailHost || PlatformEmailSender.IsConfigured;
 
-        var options = await NodeContext.App_tbOptions.AsNoTracking().FirstOrDefaultAsync();
-        _hasRegistrationConfirmTemplate = options?.UserRegistrationConfirmTemplateId != null;
-        _hasRegistrationAdminNotifyTemplate = options?.UserRegistrationAdminNotifyTemplateId != null;
+        (_hasRegistrationConfirmTemplate, _hasRegistrationAdminNotifyTemplate) =
+            await SystemMailTemplates.GetRegistrationReadinessAsync(NodeContext);
         _registrationReady = _hasEmailDelivery && _hasRegistrationConfirmTemplate && _hasRegistrationAdminNotifyTemplate;
     }
 
@@ -570,6 +569,8 @@
             }
 
             var registrationEmail = registration.EmailAddress.Trim();
+            await using var transaction = await NodeContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+
             var matchingEmployees = await NodeContext.Subject_tbReals
                 .AsNoTracking()
                 .Where(item => item.SubjectCodeNavigation.EmailAddress == registrationEmail)
@@ -582,8 +583,7 @@
                 return;
             }
 
-            await using var transaction = await NodeContext.Database.BeginTransactionAsync();
-
+            var employeeWasCreated = false;
             var employeeSubjectCode = matchingEmployees.SingleOrDefault();
             if (string.IsNullOrWhiteSpace(employeeSubjectCode))
             {
@@ -598,6 +598,12 @@
                     return;
                 }
 
+                // The namespace procedure can return an existing child with the same name.
+                var existingChild = await NodeContext.Subject_tbNamespaces.AsNoTracking().AnyAsync(item =>
+                    item.ParentSubjectCode == businessSubjectCode &&
+                    NodeContext.Subject_tbSubjects.Any(subject => subject.SubjectCode == item.ChildSubjectCode
+                        && subject.SubjectName == _editor.UserName));
+
                 var result = await new Subjects(NodeContext)
                     .AddRealChildAsync(businessSubjectCode, _editor.UserName);
 
@@ -608,6 +614,7 @@
                 }
 
                 employeeSubjectCode = result.SelectedSubjectCode;
+                employeeWasCreated = !existingChild;
             }
 
             var employee = await NodeContext.Subject_tbReals
@@ -620,7 +627,9 @@
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(employee.SubjectCodeNavigation.EmailAddress)
+            // A new child inherits the business email as a default. That value is not a login link.
+            if (!employeeWasCreated
+                && !string.IsNullOrWhiteSpace(employee.SubjectCodeNavigation.EmailAddress)
                 && !string.Equals(employee.SubjectCodeNavigation.EmailAddress, registrationEmail, StringComparison.OrdinalIgnoreCase))
             {
                 var employeeHasAnotherLogin = await NodeContext.Usr_tbUsers

@@ -33,6 +33,14 @@
             {
                 <SignupBusinessForm Model="@Model" />
             }
+            else if (Model.VerificationToken is not null)
+            {
+                <form method="post" action="@ApplicantEmailVerification.Path">
+                    <input type="hidden" name="@Model.FormTokenName" value="@Model.FormToken">
+                    <input type="hidden" name="token" value="@Model.VerificationToken">
+                    <button type="submit">Confirm email address</button>
+                </form>
+            }
             else if (Model.FormToken is not null)
             {
                 <form id="invite-form" method="post" action="/">

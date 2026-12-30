@@ -214,13 +214,11 @@ namespace TradeControl.Web.Mail
                 }
             }
 
-            var options = await NodeContext.App_tbOptions.SingleOrDefaultAsync()
-                ?? throw new InvalidOperationException("App.tbOptions is unavailable during template bootstrap.");
-
-            options.SupportRequestTemplateId ??= templates[supportTemplateFileName].TemplateId;
-            options.UserRegistrationTemplateId ??= templates[userRegistrationTemplateFileName].TemplateId;
-            options.UserRegistrationConfirmTemplateId ??= templates[userRegistrationConfirmTemplateFileName].TemplateId;
-            options.UserRegistrationAdminNotifyTemplateId ??= templates[userRegistrationAdminNotifyTemplateFileName].TemplateId;
+            var purposes = await SystemMailTemplates.GetPurposesAsync(NodeContext, trackChanges: true);
+            purposes[SystemMailTemplates.SupportRequest].TemplateId ??= templates[supportTemplateFileName].TemplateId;
+            purposes[SystemMailTemplates.UserRegistration].TemplateId ??= templates[userRegistrationTemplateFileName].TemplateId;
+            purposes[SystemMailTemplates.RegistrationConfirmation].TemplateId ??= templates[userRegistrationConfirmTemplateFileName].TemplateId;
+            purposes[SystemMailTemplates.RegistrationAdminNotification].TemplateId ??= templates[userRegistrationAdminNotifyTemplateFileName].TemplateId;
 
             var companyLogo = await NodeContext.Web_tbImages
                 .AsNoTracking()
@@ -455,21 +453,33 @@ namespace TradeControl.Web.Mail
             return mailText;
         }
 
-        public async Task<MailDocument> GetSupportRequest()
+        public Task<MailDocument> GetSupportRequest() => GetSystemTemplateAsync(SystemMailTemplates.SupportRequest);
+
+        public Task<MailDocument> GetUserRegistration() => GetSystemTemplateAsync(SystemMailTemplates.UserRegistration);
+
+        public Task<MailDocument> GetUserRegistrationConfirm() => GetSystemTemplateAsync(SystemMailTemplates.RegistrationConfirmation);
+
+        public Task<MailDocument> GetUserRegistrationAdminNotify() => GetSystemTemplateAsync(SystemMailTemplates.RegistrationAdminNotification);
+
+        public async Task<MailDocument> GetSystemTemplateAsync(string templateCode)
         {
             try
             {
                 if (FileProvider == null)
                     throw new Exception("FileProvider not specified");
 
-                var options = await NodeContext.App_tbOptions.FirstOrDefaultAsync();
-                if (options == null || options.SupportRequestTemplateId == null)
-                    throw new Exception("Support request template not configured.");
+                var purposes = await SystemMailTemplates.GetPurposesAsync(NodeContext);
+                if (!purposes.TryGetValue(templateCode, out var purpose))
+                    throw new InvalidOperationException($"System template purpose '{templateCode}' is not registered.");
 
-                var templateId = options.SupportRequestTemplateId.Value;
+                if (purpose.TemplateId is not int templateId)
+                    throw new InvalidOperationException($"{purpose.DisplayName} not configured.");
+
                 var fileInfo = await GetTemplateFromId(templateId);
                 MailDocument mailDocument = new() { TemplateFileName = fileInfo.PhysicalPath };
-                await AddTemplateImages(mailDocument, templateId);
+                if (templateCode is not (SystemMailTemplates.UserRegistration or SystemMailTemplates.RegistrationConfirmation
+                    or SystemMailTemplates.RegistrationAdminNotification))
+                    await AddTemplateImages(mailDocument, templateId);
                 mailDocument.Settings = await GetTenantMailSettings();
                 return mailDocument;
             }
@@ -495,75 +505,6 @@ namespace TradeControl.Web.Mail
                     Tag = imageTag,
                     FileName = fileInfo.PhysicalPath
                 });
-            }
-        }
-
-        public async Task<MailDocument> GetUserRegistration()
-        {
-            try
-            {
-                if (FileProvider == null)
-                    throw new Exception("FileProvider not specified");
-
-                var options = await NodeContext.App_tbOptions.FirstOrDefaultAsync();
-                if (options == null || options.UserRegistrationTemplateId == null)
-                    throw new Exception("User registration template not configured.");
-
-                var fileInfo = await GetTemplateFromId(options.UserRegistrationTemplateId.Value);
-                MailDocument mailDocument = new() { TemplateFileName = fileInfo.PhysicalPath };
-                mailDocument.Settings = await GetTenantMailSettings();
-                return mailDocument;
-            }
-            catch (Exception e)
-            {
-                await NodeContext.ErrorLog(e);
-                throw;
-            }
-        }
-
-        public async Task<MailDocument> GetUserRegistrationConfirm()
-        {
-            try
-            {
-                if (FileProvider == null)
-                    throw new Exception("FileProvider not specified");
-
-                var options = await NodeContext.App_tbOptions.FirstOrDefaultAsync();
-                if (options == null || options.UserRegistrationConfirmTemplateId == null)
-                    throw new Exception("User registration confirmation template not configured.");
-
-                var fileInfo = await GetTemplateFromId(options.UserRegistrationConfirmTemplateId.Value);
-                MailDocument mailDocument = new() { TemplateFileName = fileInfo.PhysicalPath };
-                mailDocument.Settings = await GetTenantMailSettings();
-                return mailDocument;
-            }
-            catch (Exception e)
-            {
-                await NodeContext.ErrorLog(e);
-                throw;
-            }
-        }
-
-        public async Task<MailDocument> GetUserRegistrationAdminNotify()
-        {
-            try
-            {
-                if (FileProvider == null)
-                    throw new Exception("FileProvider not specified");
-
-                var options = await NodeContext.App_tbOptions.FirstOrDefaultAsync();
-                if (options == null || options.UserRegistrationAdminNotifyTemplateId == null)
-                    throw new Exception("User registration admin notification template not configured.");
-
-                var fileInfo = await GetTemplateFromId(options.UserRegistrationAdminNotifyTemplateId.Value);
-                MailDocument mailDocument = new() { TemplateFileName = fileInfo.PhysicalPath };
-                mailDocument.Settings = await GetTenantMailSettings();
-                return mailDocument;
-            }
-            catch (Exception e)
-            {
-                await NodeContext.ErrorLog(e);
-                throw;
             }
         }
 

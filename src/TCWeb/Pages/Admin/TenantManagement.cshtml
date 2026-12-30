@@ -1,0 +1,187 @@
+@page "/hosting/tenant-management"
+@model TradeControl.Web.Pages.Admin.TenantManagementModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Tenant Management";
+    var invitation = Model.Invitation;
+    string FormatTime(DateTimeOffset value) => value.ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.GetCultureInfo("en-GB"));
+}
+
+<div class="container pt-3 pt-md-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h1 class="h3 mb-0">Tenant Management</h1>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary" href="@invitation.HomePath">Back to Trade Control</a>
+            <a class="btn btn-outline-primary" href="@invitation.CommissioningPath">Open commissioning project</a>
+        </div>
+    </div>
+
+    @if (invitation.Message is not null)
+    {
+        <div class="alert @(invitation.HasError ? "alert-warning" : "alert-success")"
+             role="@(invitation.HasError ? "alert" : "status")">@invitation.Message</div>
+    }
+
+    @if (invitation.Code is { } code && !invitation.Delivered)
+    {
+        <section class="card card-body mb-3" aria-labelledby="manual-heading">
+            <h2 id="manual-heading" class="h5">Manual invitation</h2>
+            <p>Share the code with the trader and record delivery to let them use it.</p>
+            <label class="form-label" for="issued-code">Invitation code</label>
+            <textarea class="form-control font-monospace mb-2" id="issued-code" rows="3" readonly>@code</textarea>
+            @if (invitation.ExpiresAtUtc is { } expires)
+            {
+                <p>Invitation timeout <time datetime="@expires.ToString("O")">@FormatTime(expires)</time></p>
+            }
+            <form method="post" asp-page-handler="RecordDelivery">
+                <input type="hidden" name="invitationId" value="@invitation.InvitationId" />
+                <input type="hidden" name="deliveryEvidenceReference" value="@invitation.DeliveryEvidenceReference" />
+                <button type="submit" class="btn btn-primary">Record delivery</button>
+            </form>
+        </section>
+    }
+
+    @if (!Model.IsArchive)
+    {
+    <details class="card p-3 mb-4" open="@(invitation.HasError && invitation.Code is null)">
+        <summary class="fw-semibold">New invitation</summary>
+        <form method="post" asp-page-handler="Issue" class="mt-3">
+            <input type="hidden" name="invitationId" value="@invitation.InvitationId" />
+            <input type="hidden" name="applicantId" value="@invitation.ApplicantId" />
+            <input type="hidden" name="contactEvidenceReference" value="@invitation.ContactEvidenceReference" />
+            <input type="hidden" name="deliveryEvidenceReference" value="@invitation.DeliveryEvidenceReference" />
+            @if (invitation.CanEmailInvitation)
+            {
+                <div class="mb-3">
+                    <label class="form-label" for="recipient-email">Trader’s email address</label>
+                    <input class="form-control" type="email" id="recipient-email" name="recipientEmail" maxlength="255"
+                           aria-describedby="recipient-help" />
+                    <div class="form-text" id="recipient-help">Optional for manual invitations.</div>
+                </div>
+            }
+            <div class="mb-3">
+                <label class="form-label" for="lifetime">Invitation timeout</label>
+                <select id="lifetime" name="lifetimeMinutes" class="form-select">
+                    <option value="1440">24 hours</option>
+                    <option value="720">12 hours</option>
+                    <option value="60">1 hour</option>
+                </select>
+            </div>
+            <div class="d-grid gap-2 d-sm-flex">
+                @if (invitation.CanEmailInvitation)
+                {
+                    <button class="btn btn-primary" type="submit" name="deliveryMethod" value="email">Send invitation email</button>
+                }
+                <button class="btn btn-outline-primary" type="submit" name="deliveryMethod" value="manual" formnovalidate>Issue manual code</button>
+            </div>
+        </form>
+    </details>
+    }
+
+    <section aria-labelledby="invitations-heading">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <h2 id="invitations-heading" class="h4 mb-0">@(Model.IsArchive ? "Archived invitations" : "Invitations")</h2>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-secondary" asp-page="/Admin/TenantManagement"
+                   asp-route-pageNumber="@Model.PageNumber" asp-route-archived="@Model.IsArchive">Refresh invitations</a>
+                @if (Model.IsArchive)
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Admin/TenantManagement">Back to invitations</a>
+                }
+                else
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Admin/TenantManagement" asp-route-archived="true">View archive</a>
+                }
+            </div>
+        </div>
+        @if (Model.Invitations.Count == 0)
+        {
+            <p class="text-body-secondary">No invitations on this page.</p>
+        }
+        else
+        {
+            <ul class="list-group">
+                @foreach (var row in Model.Invitations)
+                {
+                    var title = row.BusinessName ?? row.RecipientEmail ?? row.ContactEmail ?? "Manual invitation";
+                    <li class="list-group-item py-3">
+                        <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+                            <h3 class="h6 mb-0 text-break">@title</h3>
+                            <span class="badge @(row.Status == "Verified" ? "bg-success" : "bg-secondary")">@row.Status</span>
+                        </div>
+                        @if (row.ContactEmail is { } contact && contact != title)
+                        {
+                            <div class="text-break">@contact</div>
+                        }
+                        <div class="small text-body-secondary">
+                            Last activity <time datetime="@row.LastActivityUtc.ToString("O")">@FormatTime(row.LastActivityUtc)</time>
+                        </div>
+                        <div class="small text-body-secondary">
+                            @if (row.RedeemedAtUtc is { } redeemedAt)
+                            {
+                                <span>Code used <time datetime="@redeemedAt.ToString("O")">@FormatTime(redeemedAt)</time></span>
+                            }
+                            else
+                            {
+                                <span>@(row.Status == "Expired" ? "Expired" : "Invitation timeout") <time datetime="@row.ExpiresAtUtc.ToString("O")">@FormatTime(row.ExpiresAtUtc)</time></span>
+                            }
+                        </div>
+                        @if (row.Status == "Awaiting verification" && invitation.CanSendVerification)
+                        {
+                            <form class="mt-2" method="post" asp-page-handler="SendVerification" asp-route-pageNumber="@Model.PageNumber">
+                                <input type="hidden" name="applicantId" value="@row.ApplicantId" />
+                                <button class="btn btn-outline-primary" type="submit">Send verification email</button>
+                            </form>
+                        }
+                        <details class="mt-2">
+                            <summary>Invitation details</summary>
+                            <dl class="mb-0 mt-2 small text-break">
+                                @if (row.RecipientEmail is { } recipient)
+                                {
+                                    <dt>Invitation contact</dt>
+                                    <dd>@recipient</dd>
+                                }
+                                <dt>Applicant reference</dt>
+                                <dd>@row.ApplicantId</dd>
+                                <dt>Invitation reference</dt>
+                                <dd>@row.InvitationId</dd>
+                                @if (row.RedeemedAtUtc is not null)
+                                {
+                                    <dt>Invitation timeout</dt>
+                                    <dd><time datetime="@row.ExpiresAtUtc.ToString("O")">@FormatTime(row.ExpiresAtUtc)</time></dd>
+                                }
+                                @if (row.DeliveryEvidenceReference is { } evidence)
+                                {
+                                    <dt>Delivery evidence</dt>
+                                    <dd>@evidence</dd>
+                                }
+                            </dl>
+                            @if (row.CanArchive)
+                            {
+                                <form class="mt-2" method="post" asp-page-handler="Archive" asp-route-pageNumber="@Model.PageNumber">
+                                    <input type="hidden" name="invitationId" value="@row.InvitationId" />
+                                    <p class="small mb-2">Archiving closes signup access and keeps the invitation history.</p>
+                                    <button class="btn btn-outline-danger" type="submit">Archive invitation</button>
+                                </form>
+                            }
+                        </details>
+                    </li>
+                }
+            </ul>
+        }
+        @if (Model.PageNumber > 1 || Model.HasNextPage)
+        {
+            <nav class="d-flex justify-content-between align-items-center gap-2 mt-3" aria-label="Invitation pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Admin/TenantManagement" asp-route-archived="@Model.IsArchive" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                <span>Page @Model.PageNumber</span>
+                @if (Model.HasNextPage)
+                {
+                    <a class="btn btn-outline-secondary" asp-page="/Admin/TenantManagement" asp-route-archived="@Model.IsArchive" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+</div>

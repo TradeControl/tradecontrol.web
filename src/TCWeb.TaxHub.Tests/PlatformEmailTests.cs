@@ -52,12 +52,8 @@ internal static class PlatformEmailTests
         Assert(!invoiceFactory.Contains("HasMailHost", StringComparison.Ordinal)
                && !invoiceFactory.Contains("MailHost()", StringComparison.Ordinal),
             "Invoice document rendering has become coupled to email delivery configuration.");
-        var supportStart = templateManager.IndexOf(
-            "public async Task<MailDocument> GetSupportRequest", StringComparison.Ordinal);
-        var supportEnd = templateManager.IndexOf(
-            "public async Task<MailDocument> GetUserRegistration", supportStart, StringComparison.Ordinal);
-        var supportFactory = templateManager[supportStart..supportEnd];
-        Assert(supportFactory.Contains("AddTemplateImages(mailDocument, templateId)", StringComparison.Ordinal),
+        Assert(templateManager.Contains("GetSupportRequest() => GetSystemTemplateAsync(SystemMailTemplates.SupportRequest)", StringComparison.Ordinal)
+               && templateManager.Contains("await AddTemplateImages(mailDocument, templateId)", StringComparison.Ordinal),
             "Support mail does not embed images assigned to its template.");
         var supportWorkflow = File.ReadAllText(Path.Combine(
             root, "src", "TCWeb", "AppServices", "SupportWorkflow", "SupportRequestService.cs"));
@@ -149,7 +145,9 @@ internal static class PlatformEmailTests
                && usersPanel.Contains("AddRealChildAsync(businessSubjectCode, _editor.UserName)", StringComparison.Ordinal)
                && usersPanel.Contains("employee.SubjectCodeNavigation.EmailAddress = registrationEmail", StringComparison.Ordinal)
                && !usersPanel.Contains("employee.EmailAddress = registrationEmail", StringComparison.Ordinal)
-               && usersPanel.Contains("BeginTransactionAsync()", StringComparison.Ordinal),
+               && usersPanel.Contains("BeginTransactionAsync(System.Data.IsolationLevel.Serializable)", StringComparison.Ordinal)
+               && usersPanel.Contains("employeeWasCreated = !existingChild", StringComparison.Ordinal)
+               && usersPanel.Contains("if (!employeeWasCreated", StringComparison.Ordinal),
             "User profile creation does not clone the configured default real subject and store the registration email as its main business email without changing the personal email.");
         Assert(usersPanel.Contains("This email address is already associated with another employee.", StringComparison.Ordinal)
                && usersPanel.Contains("The selected employee is already associated with another login.", StringComparison.Ordinal)

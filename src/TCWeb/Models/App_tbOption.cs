@@ -69,11 +69,6 @@ namespace TradeControl.Web.Models
         [Column(TypeName = "varbinary(16)")]
         public byte[] SymmetricIV { get; set; }
 
-        public int? SupportRequestTemplateId { get; set; }
-        public int? UserRegistrationTemplateId { get; set; }
-        public int? UserRegistrationConfirmTemplateId { get; set; }
-        public int? UserRegistrationAdminNotifyTemplateId { get; set; }
-
         [Required]
         [StringLength(50)]
         public string InsertedBy { get; set; }

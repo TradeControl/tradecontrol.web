@@ -147,6 +147,8 @@ input, select, textarea {
 #business-form legend { margin-bottom: .65rem; font-size: 1.15rem; font-weight: 750; }
 #business-form label span { color: var(--tc-text-soft); font-size: .85em; font-weight: 400; }
 #business-form input, #business-form select, #business-form textarea { margin-bottom: .8rem; }
+.terms-acceptance { display: flex; align-items: baseline; gap: .65rem; margin-bottom: 1rem; }
+#business-form .terms-acceptance input[type="checkbox"] { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; }
 #business-form textarea { resize: vertical; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0 .8rem; }
 

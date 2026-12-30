@@ -46,6 +46,8 @@ internal static class PlatformSignupHost
             return;
         if (context.Request.Path == ApplicantOnboarding.Path && await ApplicantOnboarding.TryReadAsync(context))
             return;
+        if (context.Request.Path == ApplicantEmailVerification.Path && await ApplicantEmailVerification.TryServeAsync(context))
+            return;
 
         if (!await SignupLandingPage.TryServeAsync(context, host))
             context.Response.StatusCode = StatusCodes.Status404NotFound;

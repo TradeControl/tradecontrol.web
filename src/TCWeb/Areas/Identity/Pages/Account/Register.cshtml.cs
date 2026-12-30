@@ -177,8 +177,8 @@ namespace TradeControl.Web.Areas.Identity.Pages.Account
                         return Page();
                     }
 
-                    var options = await _nodeContext.App_tbOptions.FirstOrDefaultAsync();
-                    if (options?.UserRegistrationConfirmTemplateId == null || options?.UserRegistrationAdminNotifyTemplateId == null)
+                    var (confirmation, adminNotification) = await SystemMailTemplates.GetRegistrationReadinessAsync(_nodeContext);
+                    if (!confirmation || !adminNotification)
                     {
                         ModelState.AddModelError(string.Empty, "Registration templates are not configured. Please contact an administrator.");
                         return Page();

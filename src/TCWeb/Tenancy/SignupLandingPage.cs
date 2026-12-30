@@ -33,10 +33,13 @@ public sealed record SignupBusinessDetails(string BusinessName = "", string Busi
     public string? MobileNumber { get; init; }
 }
 
+public sealed record SignupTerms(Guid VersionReference, Uri Url);
+
 public sealed record SignupLandingModel(string Title, string Message, bool HasError = false, string? FormTokenName = null,
     string? FormToken = null, string? Stage = null, string? StageDetail = null,
     IReadOnlyList<SignupJurisdiction>? Jurisdictions = null, string? SelectedJurisdiction = null, string? SelectedBusinessType = null,
-    string? Postcode = null, SignupBusinessDetails? BusinessDetails = null);
+    string? Postcode = null, SignupBusinessDetails? BusinessDetails = null, string? VerificationToken = null,
+    SignupTerms? Terms = null);
 
 internal static class SignupLandingPage
 {
@@ -217,6 +220,12 @@ internal static class SignupLandingPage
     private static async Task SubmitBusinessDetailsAsync(HttpContext context, IApplicantInvitationStore store,
         (Guid ApplicantId, Guid InvitationId) grant, IFormCollection form)
     {
+        if (context.RequestServices.GetService<SignupTerms>() is not { } terms)
+        {
+            await RenderTermsUnavailableAsync(context);
+            return;
+        }
+
         var selectedJurisdiction = ReadField(form, "jurisdictionCode", 10);
         var businessType = ReadField(form, "businessType", 24);
         var postcode = ReadField(form, "postcode", 12);
@@ -260,9 +269,14 @@ internal static class SignupLandingPage
             error = "Enter a complete website address, such as https://example.com, or leave it blank.";
         else if (employees is not null && details.NumberOfEmployees is not >= 0)
             error = "Enter the number of employees as a whole number or leave it blank.";
+        else if (!Guid.TryParseExact(ReadField(form, "termsVersionReference", 36), "D", out var version)
+            || version != terms.VersionReference)
+            error = "The hosting terms have changed. Review and accept the current terms before submitting.";
+        else if (ReadField(form, "acceptTerms", 4) != "yes")
+            error = "Accept the hosting terms and conditions before submitting your application.";
         else if (await store.SubmitBusinessDetailsAsync(grant.ApplicantId, grant.InvitationId,
             new(jurisdiction.Code, businessType, compactPostcode.Insert(compactPostcode.Length - 3, " ")),
-            details, context.RequestAborted))
+            details, terms.VersionReference, context.RequestAborted))
         {
             RedirectToLanding(context);
             return;
@@ -303,15 +317,23 @@ internal static class SignupLandingPage
     {
         if (options.Count == 0)
             return RenderAsync(context, new("Signup availability", "Signup is not open on this site yet."));
+        if (context.RequestServices.GetService<SignupTerms>() is not { } terms)
+            return RenderTermsUnavailableAsync(context);
 
         var tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
         return RenderAsync(context, new("Business details", error ?? "Tell us about your business and who we should contact.",
             error is not null, tokens.FormFieldName, tokens.RequestToken,
             Jurisdictions: options, SelectedJurisdiction: selectedJurisdiction, SelectedBusinessType: selectedBusinessType,
-            Postcode: postcode, BusinessDetails: details));
+            Postcode: postcode, BusinessDetails: details, Terms: terms));
     }
 
-    private static async Task RenderAsync(HttpContext context, SignupLandingModel model)
+    private static Task RenderTermsUnavailableAsync(HttpContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return RenderAsync(context, new("Signup availability", "The hosting terms are temporarily unavailable. Try again later.", HasError: true));
+    }
+
+    internal static async Task RenderAsync(HttpContext context, SignupLandingModel model)
     {
         SetPageHeaders(context);
         var services = context.RequestServices;

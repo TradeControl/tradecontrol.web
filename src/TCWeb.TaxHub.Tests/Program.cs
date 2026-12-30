@@ -2528,7 +2528,7 @@ Assert(optionsSql.Contains("[IsLive]             BIT            CONSTRAINT [DF_A
        && optionsModelSource.Contains("public bool IsLive { get; set; }", StringComparison.Ordinal)
        && nodeBusinessInitSql.Contains("@IsLive BIT = 1", StringComparison.Ordinal)
        && nodeBusinessInitSql.Contains("\t\t@IsLive,", StringComparison.Ordinal)
-       && postDeploymentSql.Contains("@SQLBuild INT = 26", StringComparison.Ordinal),
+       && postDeploymentSql.Contains("@SQLBuild INT = 27", StringComparison.Ordinal),
     "The authoritative tenant classification is not mapped end to end or no longer fails safe as live.");
 Assert(syntheticPrecheckAt >= 0 && syntheticPrecheckAt < syntheticTransactionAt
        && syntheticBootstrapAt > syntheticTransactionAt

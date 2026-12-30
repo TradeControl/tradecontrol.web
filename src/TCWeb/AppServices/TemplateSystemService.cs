@@ -1,108 +1,64 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using TradeControl.Web.Data;
+using TradeControl.Web.Mail;
 
-namespace TradeControl.Web.AppServices
+namespace TradeControl.Web.AppServices;
+
+public interface ITemplateSystemService
 {
-    public interface ITemplateSystemService
+    Task<TemplateSystemState> GetStateAsync();
+    Task SaveAsync(IReadOnlyDictionary<string, int?> changes);
+}
+
+public sealed class TemplateSystemService(IDbContextFactory<NodeContext> contextFactory) : ITemplateSystemService
+{
+    public async Task<TemplateSystemState> GetStateAsync()
     {
-        Task<TemplateSystemState> GetStateAsync();
-        Task SaveAsync(TemplateSystemAssignments assignments);
+        await using var context = await contextFactory.CreateDbContextAsync();
+        var purposes = await SystemMailTemplates.GetPurposesAsync(context);
+        var templateOptions = await context.Web_tbTemplates
+            .AsNoTracking()
+            .Where(template => template.TemplateFileName != null)
+            .OrderBy(template => template.TemplateFileName)
+            .Select(template => new TemplateSystemTemplateOption(template.TemplateId, template.TemplateFileName))
+            .ToListAsync();
+
+        var assignments = purposes.Values.OrderBy(purpose => purpose.DisplayName).ThenBy(purpose => purpose.TemplateCode)
+            .Select(purpose => new TemplateSystemAssignment(purpose.TemplateCode, purpose.DisplayName, purpose.Description, purpose.TemplateId))
+            .ToList();
+        return new TemplateSystemState(templateOptions, assignments);
     }
 
-    public sealed class TemplateSystemService : ITemplateSystemService
+    public async Task SaveAsync(IReadOnlyDictionary<string, int?> changes)
     {
-        private readonly NodeContext _nodeContext;
-        private readonly SemaphoreSlim _dbGate = new(initialCount: 1, maxCount: 1);
+        if (changes.Count == 0)
+            return;
 
-        public TemplateSystemService(NodeContext nodeContext)
-        {
-            _nodeContext = nodeContext;
-        }
+        await using var context = await contextFactory.CreateDbContextAsync();
+        var purposes = await SystemMailTemplates.GetPurposesAsync(context, trackChanges: true);
+        if (changes.Keys.Any(code => !purposes.ContainsKey(code)))
+            throw new InvalidOperationException("A system template purpose is no longer available. Reopen the panel and try again.");
 
-        public async Task<TemplateSystemState> GetStateAsync()
-        {
-            await _dbGate.WaitAsync();
-            try
-            {
-                var templateOptions = await _nodeContext.Web_tbTemplates
-                    .AsNoTracking()
-                    .OrderBy(item => item.TemplateFileName)
-                    .Select(item => new TemplateSystemTemplateOption {
-                        TemplateId = item.TemplateId,
-                        TemplateFileName = item.TemplateFileName
-                    })
-                    .ToListAsync();
+        var selectedIds = changes.Values.OfType<int>().Distinct().ToArray();
+        if (selectedIds.Length > 0 && await context.Web_tbTemplates.CountAsync(template =>
+            selectedIds.Contains(template.TemplateId) && template.TemplateFileName != null) != selectedIds.Length)
+            throw new InvalidOperationException("A selected template is no longer available. Reopen the panel and try again.");
 
-                var options = await _nodeContext.App_tbOptions
-                    .AsNoTracking()
-                    .OrderBy(item => item.Identifier)
-                    .FirstOrDefaultAsync();
+        foreach (var (code, templateId) in changes)
+            purposes[code].TemplateId = templateId;
 
-                return new TemplateSystemState {
-                    TemplateOptions = templateOptions,
-                    SupportRequestTemplateId = options?.SupportRequestTemplateId,
-                    UserRegistrationTemplateId = options?.UserRegistrationTemplateId,
-                    UserRegistrationConfirmTemplateId = options?.UserRegistrationConfirmTemplateId,
-                    UserRegistrationAdminNotifyTemplateId = options?.UserRegistrationAdminNotifyTemplateId
-                };
-            }
-            finally
-            {
-                _dbGate.Release();
-            }
-        }
-
-        public async Task SaveAsync(TemplateSystemAssignments assignments)
-        {
-            await _dbGate.WaitAsync();
-            try
-            {
-                var options = await _nodeContext.App_tbOptions
-                    .OrderBy(item => item.Identifier)
-                    .FirstOrDefaultAsync();
-
-                if (options == null)
-                    return;
-
-                options.SupportRequestTemplateId = assignments.SupportRequestTemplateId;
-                options.UserRegistrationTemplateId = assignments.UserRegistrationTemplateId;
-                options.UserRegistrationConfirmTemplateId = assignments.UserRegistrationConfirmTemplateId;
-                options.UserRegistrationAdminNotifyTemplateId = assignments.UserRegistrationAdminNotifyTemplateId;
-
-                _nodeContext.Attach(options).State = EntityState.Modified;
-                await _nodeContext.SaveChangesAsync();
-            }
-            finally
-            {
-                _dbGate.Release();
-            }
-        }
-    }
-
-    public sealed class TemplateSystemState
-    {
-        public IReadOnlyList<TemplateSystemTemplateOption> TemplateOptions { get; init; } = [];
-        public int? SupportRequestTemplateId { get; init; }
-        public int? UserRegistrationTemplateId { get; init; }
-        public int? UserRegistrationConfirmTemplateId { get; init; }
-        public int? UserRegistrationAdminNotifyTemplateId { get; init; }
-    }
-
-    public sealed class TemplateSystemTemplateOption
-    {
-        public int TemplateId { get; init; }
-        public string TemplateFileName { get; init; } = string.Empty;
-    }
-
-    public sealed class TemplateSystemAssignments
-    {
-        public int? SupportRequestTemplateId { get; init; }
-        public int? UserRegistrationTemplateId { get; init; }
-        public int? UserRegistrationConfirmTemplateId { get; init; }
-        public int? UserRegistrationAdminNotifyTemplateId { get; init; }
+        await context.SaveChangesAsync();
     }
 }
+
+public sealed record TemplateSystemState(
+    IReadOnlyList<TemplateSystemTemplateOption> TemplateOptions,
+    IReadOnlyList<TemplateSystemAssignment> Assignments);
+
+public sealed record TemplateSystemAssignment(string TemplateCode, string DisplayName, string Description, int? TemplateId);
+
+public sealed record TemplateSystemTemplateOption(int TemplateId, string TemplateFileName);

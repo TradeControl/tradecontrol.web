@@ -29,7 +29,7 @@ internal interface IApplicantInvitationStore
     Task<bool> IsSessionActiveAsync(Guid applicantId, Guid invitationId, CancellationToken cancellationToken);
     Task<IReadOnlyList<SignupJurisdiction>> ReadSignupJurisdictionsAsync(CancellationToken cancellationToken);
     Task<bool> SubmitBusinessDetailsAsync(Guid applicantId, Guid invitationId, ApplicantSignupSelection selection,
-        SignupBusinessDetails details, CancellationToken cancellationToken);
+        SignupBusinessDetails details, Guid termsVersionReference, CancellationToken cancellationToken);
 }
 
 internal static class PlatformApplicantSession
@@ -89,13 +89,18 @@ internal static class PlatformApplicantSession
             || applicantId == Guid.Empty)
             return false;
 
+        await SignInAsync(context, applicantId, invitationId);
+        return true;
+    }
+
+    internal static Task SignInAsync(HttpContext context, Guid applicantId, Guid invitationId)
+    {
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, applicantId.ToString("D")),
             new Claim(InvitationClaim, invitationId.ToString("D"))
         ], Scheme);
-        await context.SignInAsync(Scheme, new ClaimsPrincipal(identity));
-        return true;
+        return context.SignInAsync(Scheme, new ClaimsPrincipal(identity));
     }
 
     public static async Task<(Guid ApplicantId, Guid InvitationId)?> ReadGrantAsync(HttpContext context)

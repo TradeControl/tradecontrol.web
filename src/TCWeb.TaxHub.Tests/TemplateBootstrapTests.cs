@@ -36,10 +36,11 @@ internal static class TemplateBootstrapTests
                && !templateManager.Contains("item.InvoiceTypeCode == invoiceTypeCode && item.TemplateId == templateId", StringComparison.Ordinal),
             "The tenant bootstrap no longer defines the complete standard invoice-template defaults.");
 
-        Assert(templateManager.Contains("options.SupportRequestTemplateId ??= templates[supportTemplateFileName].TemplateId", StringComparison.Ordinal)
-               && templateManager.Contains("options.UserRegistrationTemplateId ??= templates[userRegistrationTemplateFileName].TemplateId", StringComparison.Ordinal)
-               && templateManager.Contains("options.UserRegistrationConfirmTemplateId ??= templates[userRegistrationConfirmTemplateFileName].TemplateId", StringComparison.Ordinal)
-               && templateManager.Contains("options.UserRegistrationAdminNotifyTemplateId ??= templates[userRegistrationAdminNotifyTemplateFileName].TemplateId", StringComparison.Ordinal),
+        Assert(templateManager.Contains("GetPurposesAsync(NodeContext, trackChanges: true)", StringComparison.Ordinal)
+               && templateManager.Contains("purposes[SystemMailTemplates.SupportRequest].TemplateId ??= templates[supportTemplateFileName].TemplateId", StringComparison.Ordinal)
+               && templateManager.Contains("purposes[SystemMailTemplates.UserRegistration].TemplateId ??= templates[userRegistrationTemplateFileName].TemplateId", StringComparison.Ordinal)
+               && templateManager.Contains("purposes[SystemMailTemplates.RegistrationConfirmation].TemplateId ??= templates[userRegistrationConfirmTemplateFileName].TemplateId", StringComparison.Ordinal)
+               && templateManager.Contains("purposes[SystemMailTemplates.RegistrationAdminNotification].TemplateId ??= templates[userRegistrationAdminNotifyTemplateFileName].TemplateId", StringComparison.Ordinal),
             "The tenant bootstrap no longer defines all four tenant-local system-template defaults.");
 
         Assert(setupPanel.Contains("templateManager.InitialiseBootstrap()", StringComparison.Ordinal)

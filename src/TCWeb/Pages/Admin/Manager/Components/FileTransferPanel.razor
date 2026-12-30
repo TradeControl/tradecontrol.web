@@ -458,8 +458,8 @@
 
             if (fileInfo is not null && fileInfo.Exists)
             {
-                File.Delete(fileInfo.PhysicalPath);
                 await manager.RemoveFile(contentTypeCode, _selectedItem.Name);
+                File.Delete(fileInfo.PhysicalPath);
             }
 
             _actionTone = "success";

@@ -121,6 +121,14 @@
             <input id="contact-email" name="emailAddress" type="email" value="@details.EmailAddress"
                    maxlength="255" required autocomplete="section-contact work email">
         </fieldset>
+        @if (Model.Terms is { } terms)
+        {
+            <input type="hidden" name="termsVersionReference" value="@terms.VersionReference" />
+            <div class="terms-acceptance">
+                <input id="accept-terms" name="acceptTerms" type="checkbox" value="yes" required />
+                <label for="accept-terms">I accept the <a href="@terms.Url" target="_blank" rel="noopener noreferrer">hosting terms and conditions</a> <span>(required)</span></label>
+            </div>
+        }
         <button type="submit">Submit application</button>
     </form>
 }

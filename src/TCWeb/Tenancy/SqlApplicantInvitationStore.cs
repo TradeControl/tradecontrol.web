@@ -22,6 +22,11 @@ internal sealed class SqlApplicantInvitationStore : IApplicantInvitationStore, I
             configuration["CommercialControlPlane:DatabaseInstanceId"]);
         services.AddSingleton<IApplicantInvitationStore>(store);
         services.AddSingleton<IApplicantOnboardingReader>(store);
+        services.AddSingleton<IApplicantEmailVerificationConfirmer>(new SqlApplicantEmailVerificationStore(store._database));
+        if (Guid.TryParse(configuration["SignupTerms:VersionReference"], out var version) && version != Guid.Empty
+            && Uri.TryCreate(configuration["SignupTerms:Url"], UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps
+            && string.IsNullOrEmpty(url.UserInfo))
+            services.AddSingleton(new SignupTerms(version, url));
     }
 
     public async Task<Guid?> RedeemAsync(Guid invitationId, CancellationToken cancellationToken, ApplicantSignupSelection? selection = null,
@@ -48,7 +53,7 @@ internal sealed class SqlApplicantInvitationStore : IApplicantInvitationStore, I
     }
 
     public async Task<bool> SubmitBusinessDetailsAsync(Guid applicantId, Guid invitationId, ApplicantSignupSelection selection,
-        SignupBusinessDetails details, CancellationToken cancellationToken)
+        SignupBusinessDetails details, Guid termsVersionReference, CancellationToken cancellationToken)
     {
         await using var connection = _database.CreateConnection();
         using var command = SessionCommand("Commercial.SubmitApplicantBusinessDetails", connection, invitationId, applicantId);
@@ -60,6 +65,7 @@ internal sealed class SqlApplicantInvitationStore : IApplicantInvitationStore, I
         command.Parameters.Add("@ContactName", SqlDbType.NVarChar, 100).Value = details.ContactName;
         command.Parameters.Add("@PhoneNumber", SqlDbType.NVarChar, 50).Value = details.PhoneNumber;
         command.Parameters.Add("@EmailAddress", SqlDbType.NVarChar, 255).Value = details.EmailAddress;
+        command.Parameters.Add("@TermsVersionReference", SqlDbType.UniqueIdentifier).Value = termsVersionReference;
         AddOptional(command, "@MainPhoneNumber", 50, details.MainPhoneNumber);
         AddOptional(command, "@MainEmailAddress", 255, details.MainEmailAddress);
         AddOptional(command, "@CompanyNumber", 20, details.CompanyNumber);

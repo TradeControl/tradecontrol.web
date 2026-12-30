@@ -153,6 +153,7 @@ namespace TradeControl.Web.Data
         public virtual DbSet<App_tbYearPeriod> App_tbYearPeriods { get; set; }
         public virtual DbSet<App_tbYearPeriodTaxUk> App_tbYearPeriodTaxUks { get; set; }
         public virtual DbSet<Web_tbTemplate> Web_tbTemplates { get; set; }
+        public virtual DbSet<Web_tbTemplateSystem> Web_tbTemplateSystems { get; set; }
         public virtual DbSet<Web_tbTemplateStatus> Web_tbTemplateStatuses { get; set; }
         public virtual DbSet<Web_tbTemplateImage> Web_tbTemplateImages { get; set; }
         public virtual DbSet<Web_tbTemplateInvoice> Web_tbTemplateInvoices { get; set; }
@@ -2754,6 +2755,16 @@ namespace TradeControl.Web.Data
             {
                 entity.HasKey(e => e.TemplateId)
                     .HasName("PK_Web_tbTemplate");
+            });
+
+            modelBuilder.Entity<Web_tbTemplateSystem>(entity =>
+            {
+                entity.HasKey(e => e.TemplateCode).HasName("PK_Web_tbTemplateSystem");
+                entity.HasOne<Web_tbTemplate>()
+                    .WithMany()
+                    .HasForeignKey(e => e.TemplateId)
+                    .OnDelete(DeleteBehavior.ClientNoAction)
+                    .HasConstraintName("FK_Web_tbTemplateSystem_tbTemplate");
             });
 
             modelBuilder.Entity<Web_tbAttachment>(entity =>

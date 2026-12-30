@@ -69,7 +69,7 @@
                             @if (InvitationOperatorPage.CanOpen(Context))
                             {
                                 <li>
-                                    <a class="dropdown-item" href="@Url.Content("~" + InvitationOperatorPage.Path)">Tenant Management</a>
+                                    <a class="dropdown-item" asp-area="" asp-page="/Admin/TenantManagement">Tenant Management</a>
                                 </li>
                             }
                             <li>

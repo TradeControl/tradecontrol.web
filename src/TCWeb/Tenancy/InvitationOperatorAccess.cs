@@ -50,6 +50,9 @@ internal sealed class InvitationOperatorAccess(string providerHost, Guid provide
         {
             access.ValidateProvider(endpoints.ServiceProvider.GetRequiredService<ITenantDirectory>());
             endpoints.MapGet(Path, access.CheckAsync).AllowAnonymous();
+            if (endpoints.ServiceProvider.GetService<HostingTermsPublication>() is { } terms)
+                endpoints.MapGet(HostingTermsPublication.Path + terms.FileName, context => terms.ServeAsync(context, access))
+                    .AllowAnonymous();
             if (endpoints.ServiceProvider.GetService<IInvitationOperatorStore>() is not null)
                 InvitationOperatorCommands.Map(endpoints, access);
         }
@@ -80,9 +83,7 @@ internal sealed class InvitationOperatorAccess(string providerHost, Guid provide
         var authenticated = await context.AuthenticateAsync(IdentityConstants.ApplicationScheme);
         if (!authenticated.Succeeded)
         {
-            if (signInReturnPath is not null && PlatformSignupHost.MatchesHost(context.Request.Host, providerHost)
-                && context.RequestServices.GetRequiredService<ITenantContext>() is { IsResolved: true } signInTenant
-                && signInTenant.RequiredTenant.TenantId == providerTenant)
+            if (signInReturnPath is not null && IsProviderRequest(context))
             {
                 var login = context.Request.PathBase.Add(new PathString("/Identity/Account/Login")).ToUriComponent();
                 context.Response.Redirect(login + QueryString.Create("returnUrl", signInReturnPath).ToUriComponent());
@@ -104,6 +105,11 @@ internal sealed class InvitationOperatorAccess(string providerHost, Guid provide
 
     public bool CanManage(HttpContext context) =>
         context.Request.IsHttps && ResolveRequestOperator(context, context.User) is not null;
+
+    public bool IsProviderRequest(HttpContext context) =>
+        context.Request.IsHttps && PlatformSignupHost.MatchesHost(context.Request.Host, providerHost)
+        && context.RequestServices.GetRequiredService<ITenantContext>() is { IsResolved: true } tenant
+        && tenant.RequiredTenant.TenantId == providerTenant;
 
     private Guid? ResolveRequestOperator(HttpContext context, ClaimsPrincipal principal) =>
         PlatformSignupHost.MatchesHost(context.Request.Host, providerHost)

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
@@ -14,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -121,6 +123,8 @@ internal static class PlatformHostPipelineTests
         Assert((await standalone.SendAsync(StandaloneHost, "GET", "/health/ready")).StatusCode == 200
             && standalone.Probes.ReadyTenant == ProviderId,
             "Standalone mode no longer reaches its existing tenant.");
+        Assert((await standalone.SendAsync(StandaloneHost, "GET", "/hosting/tenant-management")).StatusCode == 404,
+            "The hosting invitation dashboard was exposed in standalone mode.");
 
         foreach (var (configuredHost, sharedHost) in new[]
         {
@@ -191,6 +195,37 @@ internal static class PlatformHostPipelineTests
         Assert((await applicantPipeline.SendApplicantAsync("GET", cookie: applicantCookie)).StatusCode == 401,
             "An inactive applicant retained an authenticated session.");
 
+        var verificationToken = new string('a', 43);
+        var verificationInvitations = new FakeInvitationStore();
+        var verificationInvitation = Guid.NewGuid();
+        verificationInvitations.Add(verificationInvitation);
+        var verificationApplicant = (await verificationInvitations.RedeemAsync(verificationInvitation, default))!.Value;
+        var verification = new FakeEmailVerification(ApplicantEmailVerification.Digest(verificationToken),
+            (verificationApplicant, verificationInvitation));
+        using var verificationPipeline = new Pipeline(PlatformHost, invitations: verificationInvitations, verification: verification);
+        var verificationPage = await verificationPipeline.SendEmailVerificationAsync(PlatformHost, verificationToken);
+        var verificationMarkup = await ReadMarkupAsync(verificationPage);
+        Assert(verificationPage.StatusCode == 200 && verificationPage.Headers.CacheControl == "no-store"
+            && verificationPage.Headers["Referrer-Policy"] == "no-referrer"
+            && verificationMarkup.Contains("Confirm email address", StringComparison.Ordinal) && verification.Calls == 0,
+            "A link preview recorded applicant verification or exposed a cacheable verification page.");
+        Assert((await verificationPipeline.SendEmailVerificationAsync(CustomerHost, verificationToken)).StatusCode == 404
+            && (await verificationPipeline.SendEmailVerificationAsync(PlatformHost, verificationToken, form: $"token={verificationToken}")).StatusCode == 400
+            && verification.Calls == 0,
+            "A wrong-host request or POST without anti-forgery could confirm the email.");
+        var verificationCookie = SetCookieHeaderValue.Parse(verificationPage.Headers.SetCookie.ToString());
+        var verificationFormToken = Regex.Match(verificationMarkup, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        var confirmation = await verificationPipeline.SendEmailVerificationAsync(PlatformHost, verificationToken,
+            $"{verificationCookie.Name}={verificationCookie.Value}",
+            $"__RequestVerificationToken={Uri.EscapeDataString(verificationFormToken)}&token={verificationToken}");
+        Assert(confirmation.StatusCode == 200 && (await ReadMarkupAsync(confirmation)).Contains("Email verified", StringComparison.Ordinal)
+            && verification.Calls == 1 && verificationPipeline.Probes.DataServiceResolutions == 0,
+            "The confirmation did not use the applicant-only store after a valid form submission.");
+        var confirmedCookie = SetCookieHeaderValue.Parse(confirmation.Headers.SetCookie.ToString());
+        Assert(confirmedCookie.Name == PlatformApplicantSession.CookieName && confirmedCookie.Secure && confirmedCookie.HttpOnly
+            && (await verificationPipeline.SendApplicantAsync("GET", cookie: confirmedCookie.Value.ToString())).StatusCode == 204,
+            "A browser that opened only the verification link could not resume the redeemed application.");
+
         var operatorId = Guid.NewGuid();
         using var operatorPipeline = new Pipeline(PlatformHost, invitationOperator: operatorId);
         var approved = operatorPipeline.CreateTenantCookie(operatorId: operatorId, administrator: true);
@@ -238,7 +273,44 @@ internal static class PlatformHostPipelineTests
         }
         Assert(mismatchedProvider, "Startup accepted an operator host bound to a different tenant.");
         assertions += await VerifySignupOnlyHostAsync();
+        assertions += await VerifyPublishedTermsAsync();
         return assertions;
+    }
+
+    private static async Task<int> VerifyPublishedTermsAsync()
+    {
+        const string fileName = "hosting-terms-test-v1.html";
+        const string body = "<!doctype html><title>Sandbox hosting terms fixture</title>";
+        var root = Directory.CreateTempSubdirectory("terms-publication-test-");
+        try
+        {
+            var templates = Directory.CreateDirectory(Path.Combine(root.FullName, "content", "templates"));
+            var termsFile = Path.Combine(templates.FullName, fileName);
+            await File.WriteAllTextAsync(termsFile, body);
+            await File.WriteAllTextAsync(Path.Combine(templates.FullName, "other.html"), body);
+            var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(termsFile)));
+            using var files = new PhysicalFileProvider(root.FullName);
+            using var pipeline = new Pipeline(PlatformHost, invitationOperator: Guid.NewGuid(),
+                publishedTerms: (new HostingTermsPublication(fileName, hash), files));
+            var route = HostingTermsPublication.Path + fileName;
+            var published = await pipeline.SendAsync(ProviderHost, "GET", route);
+            Verify(published.StatusCode == 200 && published.ContentType == "text/html; charset=utf-8"
+                && published.Headers["Content-Security-Policy"].ToString().StartsWith("sandbox;", StringComparison.Ordinal)
+                && await ReadMarkupAsync(published) == body,
+                "The provider did not serve the approved terms as sandboxed HTML.");
+            Verify((await pipeline.SendAsync(CustomerHost, "GET", route)).StatusCode == 404
+                && (await pipeline.SendAsync(PlatformHost, "GET", route)).StatusCode == 404
+                && (await pipeline.SendAsync(ProviderHost, "GET", HostingTermsPublication.Path + "other.html")).StatusCode == 404,
+                "The terms route exposed another tenant or an unapproved file.");
+            await File.WriteAllTextAsync(termsFile, body + "\nReplacement text");
+            Verify((await pipeline.SendAsync(ProviderHost, "GET", route)).StatusCode == 404,
+                "Replacing an uploaded file changed the published terms at the same version.");
+            return 3;
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     private static async Task<int> VerifySignupOnlyHostAsync()
@@ -529,6 +601,22 @@ internal static class PlatformHostPipelineTests
         var carried = await ReadJsonAsync<ApplicantOnboardingStatus>(await pipeline.ReadApplicantAsync(replacementCookie));
         Verify(carried.Stage == "CustomerApproved" && carried.CommissioningStage == "SecuringHostname",
             "Reissue lost the applicant's durable progress.");
+        Verify((await store.ListInvitationsAsync(0, archived: false, CancellationToken.None))
+            .Single(row => row.InvitationId == replacement.InvitationId).CanArchive == false,
+            "An application already in commissioning was marked as eligible for archiving.");
+        try
+        {
+            await store.ArchiveInvitationAsync(replacement.InvitationId, operatorId, CancellationToken.None);
+            throw new InvalidOperationException("An application already in commissioning could be archived.");
+        }
+        catch (Microsoft.Data.SqlClient.SqlException error) when (error.Number == 51409)
+        {
+            // The store must reject the action even if the dashboard is stale.
+        }
+        await store.RecordCommissioningProgressAsync(progressRequest, ProviderId,
+            new((byte)ApplicantCommissioningStage.Activated, 3), operatorId, CancellationToken.None);
+        Verify(!(await store.ListInvitationsAsync(0, archived: false, CancellationToken.None))
+            .Any(row => row.ApplicantId == request.ApplicantId), "An activated tenant remained in the invitation list.");
         Verify((await pipeline.SendOperatorCommandAsync("POST", "revoke", cookies,
                 new ApplicantRevokeRequest(request.ApplicantId), antiforgery)).StatusCode == 204
             && (await pipeline.SendApplicantAsync("GET", cookie: replacementCookie)).StatusCode == 401
@@ -547,6 +635,8 @@ internal static class PlatformHostPipelineTests
 
         Verify(page.StatusCode == 200 && page.Headers.CacheControl.ToString().Contains("no-store", StringComparison.Ordinal)
             && markup.Contains("Issue invitation", StringComparison.Ordinal)
+            && markup.Contains("href=\"/\">Back to Trade Control", StringComparison.Ordinal)
+            && markup.Contains("name=\"recipientEmail\"", StringComparison.Ordinal)
             && !markup.Contains("<script", StringComparison.OrdinalIgnoreCase),
             "The operator could not open the script-free invitation page.");
         var namedNonAdmin = $".TradeControl.Identity={pipeline.CreateTenantCookie(operatorId: operatorId)}";
@@ -555,6 +645,12 @@ internal static class PlatformHostPipelineTests
             && (await pipeline.SendOperatorPageAsync(CustomerHost, operatorCookie)).StatusCode == 403
             && (await pipeline.SendOperatorPageAsync(PlatformHost, operatorCookie)).StatusCode == 404,
             "The operator invitation page did not preserve the provider administrator boundary.");
+        var anonymousDashboard = await pipeline.SendTenantManagementAsync(ProviderHost, null);
+        var nonAdminDashboard = await pipeline.SendTenantManagementAsync(ProviderHost, namedNonAdmin);
+        var customerDashboard = await pipeline.SendTenantManagementAsync(CustomerHost, operatorCookie);
+        Verify(anonymousDashboard.StatusCode == 302 && nonAdminDashboard.StatusCode == 403 && customerDashboard.StatusCode == 403,
+            $"The dashboard did not preserve the provider administrator boundary ({anonymousDashboard.StatusCode}, "
+            + $"{nonAdminDashboard.StatusCode}, {customerDashboard.StatusCode}).");
 
         var cookie = SetCookieHeaderValue.Parse(page.Headers.SetCookie.ToString());
         var cookies = $"{operatorCookie}; {cookie.Name}={cookie.Value}";
@@ -569,7 +665,8 @@ internal static class PlatformHostPipelineTests
         Verify((await pipeline.SendOperatorPageAsync(ProviderHost, namedNonAdmin, fields)).StatusCode == 403,
             "A named user without the administrator role reached the invitation form handler.");
 
-        var issued = await pipeline.SendOperatorPageAsync(ProviderHost, cookies, $"__RequestVerificationToken={token}&{fields}");
+        var issued = await pipeline.SendOperatorPageAsync(ProviderHost, cookies,
+            $"__RequestVerificationToken={token}&{fields}&deliveryMethod=manual");
         var issuedMarkup = await ReadMarkupAsync(issued);
         var code = System.Net.WebUtility.HtmlDecode(Regex.Match(issuedMarkup,
             "id=\"issued-code\"[^>]*>([^<]+)</textarea>").Groups[1].Value).Trim();
@@ -582,6 +679,27 @@ internal static class PlatformHostPipelineTests
         Verify(delivered.StatusCode == 200 && (await ReadMarkupAsync(delivered)).Contains("Delivery recorded.", StringComparison.Ordinal)
             && (await pipeline.SendApplicantAsync("POST", code)).StatusCode == 204,
             "The confirmation form did not enable redemption of the invitation.");
+        var recordedOnDashboard = await pipeline.SendTenantManagementAsync(ProviderHost, cookies, confirmation,
+            "?handler=RecordDelivery&pageNumber=2");
+        var rejectedVerification = await pipeline.SendTenantManagementAsync(ProviderHost, cookies,
+            $"__RequestVerificationToken={token}", "?handler=SendVerification&pageNumber=2");
+        foreach (var response in new[] { recordedOnDashboard, rejectedVerification })
+        {
+            Verify(response.StatusCode == 303 && response.Headers.Location == "/hosting/tenant-management?pageNumber=2",
+                "A dashboard action did not redirect to a read-only queue URL, so refreshing could repeat the POST.");
+        }
+
+        var emailFields = $"__RequestVerificationToken={token}&invitationId={Guid.NewGuid()}&applicantId={Guid.NewGuid()}"
+            + $"&contactEvidenceReference={Guid.NewGuid()}&lifetimeMinutes=5&deliveryEvidenceReference={Guid.NewGuid()}&deliveryMethod=email";
+        Verify((await pipeline.SendOperatorPageAsync(ProviderHost, cookies, emailFields + "&recipientEmail=invalid")).StatusCode == 400
+            && pipeline.InvitationEmail.Sends == 0, "The invitation form accepted an invalid recipient.");
+        emailFields += "&recipientEmail=trader%40example.test";
+        var emailed = await pipeline.SendOperatorPageAsync(ProviderHost, cookies, emailFields);
+        var replay = await pipeline.SendOperatorPageAsync(ProviderHost, cookies, emailFields);
+        Verify(emailed.StatusCode == 200 && replay.StatusCode == 200 && pipeline.InvitationEmail.Sends == 1
+            && pipeline.InvitationEmail.Recipient == "trader@example.test"
+            && (await pipeline.SendApplicantAsync("POST", pipeline.InvitationEmail.Token)).StatusCode == 204,
+            "The emailed invitation was not activated on send, or a repeated form submission sent it twice.");
     }
 
     private static async Task<string> VerifyInvitationFormAsync(Pipeline pipeline, string invitation,
@@ -626,6 +744,9 @@ internal static class PlatformHostPipelineTests
         Verify(detailMarkup.Contains("name=\"jurisdictionCode\" value=\"UK\"", StringComparison.Ordinal)
             && !detailMarkup.Contains("<select id=\"jurisdiction\"", StringComparison.Ordinal),
             "Signup did not default to the only enabled operating jurisdiction.");
+        Verify(detailMarkup.Contains("https://example.test/hosting-terms/v1", StringComparison.Ordinal)
+            && detailMarkup.Contains("id=\"accept-terms\"", StringComparison.Ordinal),
+            "The business details form did not display the versioned terms and acceptance control.");
         var detailPrefix = $"{Uri.EscapeDataString(System.Net.WebUtility.HtmlDecode(detailToken.Groups[1].Value))}"
             + $"={Uri.EscapeDataString(System.Net.WebUtility.HtmlDecode(detailToken.Groups[2].Value))}";
         var fields = "&jurisdictionCode=UK&businessType=SoleTrader&postcode=bs273aa"
@@ -636,7 +757,13 @@ internal static class PlatformHostPipelineTests
             "The business form accepted incomplete details.");
         Verify((await pipeline.SubmitApplicationAsync(applicantCookies, fields)).StatusCode == 400,
             "The business form accepted a submission without antiforgery protection.");
-        var submitted = await pipeline.SubmitApplicationAsync(applicantCookies, detailPrefix + fields);
+        Verify((await pipeline.SubmitApplicationAsync(applicantCookies, detailPrefix + fields
+                + $"&termsVersionReference={TestTerms.VersionReference:D}")).StatusCode == 400
+            && (await pipeline.SubmitApplicationAsync(applicantCookies, detailPrefix + fields
+                + $"&termsVersionReference={Guid.NewGuid():D}&acceptTerms=yes")).StatusCode == 400,
+            "The business form accepted missing consent or a stale terms version.");
+        var submitted = await pipeline.SubmitApplicationAsync(applicantCookies, detailPrefix + fields
+            + $"&termsVersionReference={TestTerms.VersionReference:D}&acceptTerms=yes");
         Verify(submitted.StatusCode == 303 && submitted.Headers.Location == "/",
             "The verified applicant could not submit the business details.");
         var progress = await pipeline.SendJoinPageAsync(applicantCookies);
@@ -694,7 +821,7 @@ internal static class PlatformHostPipelineTests
             && (await pipeline.ReadApplicantAsync(null)).StatusCode == 401,
             "Applicant progress was exposed anonymously or started in the wrong state.");
 
-        var termsVersion = Guid.NewGuid();
+        var termsVersion = TestTerms.VersionReference;
         ApplicantAdvanceRequest Decision(string stage, Guid? terms = null) =>
             new(Guid.NewGuid(), emailVerified.ApplicantId, stage, Guid.NewGuid(), terms);
         var reviewed = Decision("BusinessReviewed", termsVersion);
@@ -708,14 +835,16 @@ internal static class PlatformHostPipelineTests
         Verify(emailRetries.All(result => result.StatusCode == 204)
             && (await pipeline.AdvanceApplicantAsync(cookies,
                 emailVerified with { EvidenceReference = Guid.NewGuid() }, antiforgery)).StatusCode == 409
+            && (await pipeline.AdvanceApplicantAsync(cookies,
+                reviewed with { TermsVersionReference = Guid.NewGuid() }, antiforgery)).StatusCode == 409
             && (await pipeline.AdvanceApplicantAsync(cookies, reviewed, antiforgery)).StatusCode == 204,
             "A repeated or conflicting decision did not preserve the original evidence.");
-        Verify((await pipeline.AdvanceApplicantAsync(cookies, approved, antiforgery)).StatusCode == 409
-            && (await pipeline.AdvanceApplicantAsync(cookies,
-                termsAccepted with { TermsVersionReference = Guid.NewGuid() }, antiforgery)).StatusCode == 409
-            && (await pipeline.AdvanceApplicantAsync(cookies, termsAccepted, antiforgery)).StatusCode == 204
+        var reviewedStatus = await ReadJsonAsync<ApplicantOnboardingStatus>(await pipeline.ReadApplicantAsync(applicantCookie));
+        Verify(reviewedStatus.Stage == "TermsAccepted" && reviewedStatus.TermsVersionReference == termsVersion
+            && (await pipeline.AdvanceApplicantAsync(cookies, reviewed, antiforgery)).StatusCode == 204
+            && (await pipeline.AdvanceApplicantAsync(cookies, termsAccepted, antiforgery)).StatusCode == 409
             && (await pipeline.AdvanceApplicantAsync(cookies, approved, antiforgery)).StatusCode == 204,
-            "Approval skipped the matching terms version or the ordered transitions failed.");
+            "Review did not carry forward the recorded acceptance or allowed the operator to replace it.");
 
         var status = await ReadJsonAsync<ApplicantOnboardingStatus>(await pipeline.ReadApplicantAsync(applicantCookie));
         Verify(status.Stage == "CustomerApproved" && status.TermsVersionReference == termsVersion,
@@ -760,6 +889,8 @@ internal static class PlatformHostPipelineTests
             throw new InvalidOperationException(message);
     }
 
+    internal static readonly SignupTerms TestTerms = new(Guid.NewGuid(), new Uri("https://example.test/hosting-terms/v1"));
+
     private sealed class Pipeline : IDisposable
     {
         private readonly ServiceProvider services;
@@ -771,7 +902,9 @@ internal static class PlatformHostPipelineTests
         public Pipeline(string? platformHost, bool sharedHost = true, FakeInvitationStore? invitations = null,
             IApplicantInvitationStore? durableStore = null, IDataProtectionProvider? protection = null,
             Guid? invitationOperator = null, IInvitationOperatorStore? operatorStore = null,
-            string operatorHost = ProviderHost, bool providerAgreementFixture = false)
+            string operatorHost = ProviderHost, bool providerAgreementFixture = false,
+            IApplicantEmailVerificationConfirmer? verification = null,
+            (HostingTermsPublication Publication, IFileProvider Files)? publishedTerms = null)
         {
             Invitations = invitations;
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -805,7 +938,10 @@ internal static class PlatformHostPipelineTests
                 ["WEBSITE_SITE_NAME"] = "tc-int-ewgodpsc3r6m4-web"
             });
             if (platformHost is not null)
+            {
                 builder.Configuration["Tenancy:PlatformSignupHost"] = platformHost;
+                builder.Services.AddSingleton(TestTerms);
+            }
             if (invitationOperator is { } operatorId)
             {
                 builder.Configuration["InvitationOperatorAccess:ProviderHost"] = operatorHost;
@@ -814,6 +950,7 @@ internal static class PlatformHostPipelineTests
             }
             var startup = new Startup(builder.Configuration, builder.Environment);
             startup.ConfigureServices(builder.Services);
+            builder.Services.AddRazorPages().AddApplicationPart(typeof(TradeControl.Web.Pages.Admin.TenantManagementModel).Assembly);
             var tenantOptions = Options.Create(options);
             Directory = new CountingDirectory(sharedHost
                 ? new CatalogueTenantDirectory(new FakeCatalogue(), tenantOptions, builder.Configuration)
@@ -834,10 +971,18 @@ internal static class PlatformHostPipelineTests
                 builder.Services.AddSingleton<IApplicantInvitationStore>(store);
             if (durableStore is IApplicantOnboardingReader onboarding)
                 builder.Services.AddSingleton(onboarding);
+            if (verification is not null)
+                builder.Services.AddSingleton(verification);
+            if (publishedTerms is { } terms)
+            {
+                builder.Services.AddSingleton(terms.Publication);
+                builder.Services.AddSingleton(terms.Files);
+            }
             if (operatorStore is not null)
             {
                 builder.Services.AddSingleton(operatorStore);
                 builder.Services.AddSingleton(new PlatformInvitationAudience(PlatformHost));
+                builder.Services.AddSingleton<IInvitationEmailSender>(InvitationEmail);
             }
             if (providerAgreementFixture)
                 builder.Services.AddScoped<IProviderAgreementReader, FakeProviderAgreementReader>();
@@ -899,6 +1044,12 @@ internal static class PlatformHostPipelineTests
             SendRequestAsync(host, "GET", InvitationOperatorAccess.Path,
                 cookie is null ? null : $".TradeControl.Identity={cookie}", null, []);
 
+        public FakeInvitationEmailSender InvitationEmail { get; } = new();
+
+        public Task<HttpResponse> SendTenantManagementAsync(string host, string? cookie, string? form = null, string? query = null) =>
+            SendRequestAsync(host, form is null ? "GET" : "POST", "/hosting/tenant-management", cookie, null, [],
+                encodedForm: form, query: query);
+
         public Task<HttpResponse> SendOperatorCommandAsync(string method, string command, string? cookie,
             object? payload = null, InvitationFormToken? antiforgery = null) =>
             SendRequestAsync(ProviderHost, method, $"/hosting/invitations/{command}", cookie, null, [], payload, antiforgery);
@@ -925,6 +1076,10 @@ internal static class PlatformHostPipelineTests
 
         public Task<HttpResponse> SubmitApplicationAsync(string? cookie, string formBody) =>
             SendRequestAsync(PlatformHost, "POST", SignupLandingPage.ApplicationPath, cookie, null, [], encodedForm: formBody);
+
+        public Task<HttpResponse> SendEmailVerificationAsync(string host, string token, string? cookie = null, string? form = null) =>
+            SendRequestAsync(host, form is null ? "GET" : "POST", ApplicantEmailVerification.Path, cookie, null, [],
+                encodedForm: form, query: form is null ? $"?token={token}" : null);
 
         public Task<HttpResponse> SendOperatorPageAsync(string host, string? cookie, string? form = null,
             bool confirmDelivery = false) =>
@@ -1125,6 +1280,33 @@ internal static class PlatformHostPipelineTests
         ];
     }
 
+    private sealed class FakeEmailVerification(byte[] expected, (Guid ApplicantId, Guid InvitationId) grant)
+        : IApplicantEmailVerificationConfirmer
+    {
+        public int Calls { get; private set; }
+
+        public Task<(Guid ApplicantId, Guid InvitationId)?> ConfirmAsync(byte[] tokenDigest, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult<(Guid, Guid)?>(tokenDigest.SequenceEqual(expected) ? grant : null);
+        }
+    }
+
+    private sealed class FakeInvitationEmailSender : IInvitationEmailSender
+    {
+        public int Sends { get; private set; }
+        public string? Recipient { get; private set; }
+        public string? Token { get; private set; }
+
+        public Task SendAsync(string recipient, InvitationTokenResponse invitation)
+        {
+            Sends++;
+            Recipient = recipient;
+            Token = invitation.Token;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class FakeInvitationStore : IApplicantInvitationStore
     {
         private readonly ConcurrentDictionary<Guid, Guid> invitations = new();
@@ -1154,7 +1336,7 @@ internal static class PlatformHostPipelineTests
             Task.FromResult(ApplicantActive && redeemed.TryGetValue(invitationId, out var id) && applicantId == id);
 
         public Task<bool> SubmitBusinessDetailsAsync(Guid applicantId, Guid invitationId, ApplicantSignupSelection selection,
-            SignupBusinessDetails details, CancellationToken cancellationToken) =>
+            SignupBusinessDetails details, Guid termsVersionReference, CancellationToken cancellationToken) =>
             IsSessionActiveAsync(applicantId, invitationId, cancellationToken);
     }
 }

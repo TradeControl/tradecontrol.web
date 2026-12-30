@@ -14,10 +14,12 @@ using Microsoft.Extensions.DependencyInjection;
 namespace TradeControl.Web.Tenancy;
 
 internal sealed record InvitationIssueRequest(Guid InvitationId, Guid ApplicantId, Guid ContactEvidenceReference,
-    int LifetimeMinutes, Guid? SupersedesInvitationId, string? ReissueReason)
+    int LifetimeMinutes, Guid? SupersedesInvitationId, string? ReissueReason, string? RecipientEmail = null)
 {
     public bool IsValid => InvitationId != Guid.Empty && ApplicantId != Guid.Empty
         && ContactEvidenceReference != Guid.Empty && LifetimeMinutes is >= 1 and <= 1440
+        && (RecipientEmail is null || RecipientEmail.Length <= 255
+            && System.Net.Mail.MailAddress.TryCreate(RecipientEmail, out var address) && address.Address == RecipientEmail)
         && (SupersedesInvitationId is null && ReissueReason is null
             || SupersedesInvitationId is { } previous && previous != Guid.Empty && previous != InvitationId
             && !string.IsNullOrWhiteSpace(ReissueReason) && ReissueReason.Length <= 160);
@@ -58,7 +60,8 @@ internal sealed record ApplicantAdvanceRequest(Guid OperationId, Guid ApplicantI
             ? TermsVersionReference is { } terms && terms != Guid.Empty
             : TermsVersionReference is null);
 }
-internal sealed record InvitationTokenResponse(Guid InvitationId, Guid ApplicantId, DateTimeOffset ExpiresAtUtc, string Token);
+internal sealed record InvitationTokenResponse(Guid InvitationId, Guid ApplicantId, DateTimeOffset ExpiresAtUtc, string Token,
+    bool Delivered = false);
 internal sealed record InvitationFormToken(string? HeaderName, string? RequestToken);
 
 internal static class InvitationOperatorCommands
@@ -82,8 +85,12 @@ internal static class InvitationOperatorCommands
             configuration["CommercialControlPlane:EnvironmentName"],
             configuration["CommercialControlPlane:DatabaseInstanceId"]);
         services.AddSingleton<IInvitationOperatorStore>(new SqlInvitationOperatorStore(database));
+        services.AddSingleton<IApplicantEmailVerificationIssuer>(new SqlApplicantEmailVerificationStore(database));
+        services.AddScoped<ApplicantEmailVerificationSender>();
+        services.AddScoped<IInvitationEmailSender, InvitationEmailSender>();
         services.AddScoped<IProviderAgreementReader, ProviderAgreementReader>();
         services.AddScoped<ProviderCommissioningProjectCreator>();
+        HostingTermsPublication.Add(services, configuration);
         services.AddSingleton(new PlatformInvitationAudience(PlatformSignupHost.CanonicalName(
             configuration["Tenancy:PlatformSignupHost"]!, configuration.GetValue<bool>("Tenancy:SharedHostEnabled"))));
     }
@@ -246,7 +253,7 @@ internal static class InvitationOperatorCommands
         var audience = context.RequestServices.GetRequiredService<PlatformInvitationAudience>();
         var protector = PlatformApplicantSession.InvitationProtector(context.RequestServices, audience.Host);
         var token = protector.Protect(receipt.InvitationId.ToString("D"), receipt.ExpiresAtUtc);
-        return new InvitationTokenResponse(receipt.InvitationId, receipt.ApplicantId, receipt.ExpiresAtUtc, token);
+        return new InvitationTokenResponse(receipt.InvitationId, receipt.ApplicantId, receipt.ExpiresAtUtc, token, receipt.Delivered);
     }
 
     internal static bool IsConflict(SqlException error) => error.Number is 51406 or 51407 or 51409 or 51412 or 51413
